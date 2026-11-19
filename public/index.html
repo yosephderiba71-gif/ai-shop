@@ -71,6 +71,8 @@ select{border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;backg
 .price{font-weight:700;font-size:18px}
 .price s{color:var(--muted);font-weight:400;font-size:14px;margin-left:6px}
 .cbody .btn{margin-top:auto}
+.points{margin:4px 0 0;padding-left:16px;color:var(--muted);font-size:13px;line-height:1.45}
+.points li{margin:2px 0}
 .empty{text-align:center;color:var(--muted);padding:40px}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
 .step{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px}
@@ -130,6 +132,12 @@ footer .logo{color:#fff}
 .dinfo .price{font-size:26px}
 .ship{background:#e9f2ec;border-radius:10px;padding:12px;font-size:14px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* mobile buy bar */
+.buybar{position:fixed;left:0;right:0;bottom:0;z-index:45;background:#fff;border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.1);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:none;align-items:center;gap:12px}
+.buybar .bbm{flex:1;min-width:0}
+.buybar .bbm b{display:block;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.buybar .bbm span{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.buybar .btn{flex:none;padding:12px 22px}
 /* chat */
 .chatbtn{position:fixed;right:20px;bottom:20px;z-index:40;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:14px 20px;font-weight:600;box-shadow:var(--shadow);display:flex;gap:8px;align-items:center}
 .chat{position:fixed;right:20px;bottom:20px;z-index:65;width:min(380px,calc(100% - 24px));height:min(560px,calc(100% - 40px));background:#fff;border-radius:20px;box-shadow:0 12px 48px rgba(0,0,0,.25);display:none;flex-direction:column;overflow:hidden}
@@ -155,10 +163,15 @@ footer .logo{color:#fff}
  .hero-art{display:none}
  .trust .wrap,.steps{grid-template-columns:1fr 1fr}
  .search{display:none}.nav{justify-content:space-between}
- .detail .pimg{min-height:240px}
+ .detail .pimg{min-height:0;aspect-ratio:1/1}
  .band{padding:28px}
+ body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+ .buybar{display:flex}
+ .chatbtn{bottom:calc(92px + env(safe-area-inset-bottom))}
+ .chat{bottom:calc(92px + env(safe-area-inset-bottom));height:min(560px,calc(100% - 120px))}
+ .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
 }
-@media(max-width:520px){.steps,.trust .wrap{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr);gap:12px}.cbody{padding:12px}.pimg{font-size:56px}.chatbtn span{display:none}}
+@media(max-width:520px){.steps,.trust .wrap{grid-template-columns:1fr}.grid{grid-template-columns:1fr;gap:16px}.cbody{padding:14px}.pimg{font-size:88px}.chatbtn span{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto}}
 </style>
 </head>
@@ -177,20 +190,19 @@ footer .logo{color:#fff}
 <main>
 <section class="hero"><div class="wrap">
   <div>
-    <span class="eyebrow" id="eyebrow">Free shipping on bigger orders</span>
-     <h1 id="heroTitle">Premium Everyday Essentials, Delivered to Your Door in Ethiopia</h1>
-     <p id="heroSub">Shop low prices on everyday essentials, delivered fast to your door. Thousands of products available with secure payment and 24/7 customer support.</p>
-    <p id="heroSub">Hand-picked products for your home, desk and daily routine. Honest descriptions, easy returns and a real assistant ready to help.</p>
+    <span class="eyebrow" id="eyebrow">Honest products, honest prices</span>
+     <h1 id="heroTitle">Smart everyday finds, delivered to your door</h1>
+     <p id="heroSub">Hand-picked products for your home, desk and daily routine. Clear descriptions, honest shipping times, USD pricing and a real person if you need help.</p>
     <div class="cta"><a class="btn" href="#shop">Shop now</a><button class="btn ghost" id="askBtn">Ask our assistant</button></div>
   </div>
   <div class="hero-art" aria-hidden="true"><div>🎧</div><div>🌅</div><div>🔋</div><div>💧</div></div>
 </div></section>
 
    <div class="trust"><div class="wrap">
-     <div><i>🚚</i><span><b>Fast & Free Delivery</b>On orders over 2,000 ETB</span></div>
-     <div><i>↩️</i><span><b>Easy Returns</b>30-day return policy</span></div>
-     <div><i>🔒</i><span><b>Secure Transactions</b>100% secure checkout</span></div>
-     <div><i>⭐</i><span><b>Customer Service</b>24/7 support available</span></div>
+     <div><i>🚚</i><span><b>Clear shipping</b>Flat rate and free-shipping threshold</span></div>
+     <div><i>↩️</i><span><b>Easy returns</b>See our honest return policy</span></div>
+     <div><i>🔒</i><span id="trustPay"><b>No card charged online</b>We confirm your order first</span></div>
+     <div><i>💬</i><span><b>Human support</b>Email us any time</span></div>
    </div></div>
 
 <section id="shop"><div class="wrap">
@@ -205,15 +217,24 @@ footer .logo{color:#fff}
 <section style="background:#fff;border-block:1px solid var(--line)"><div class="wrap">
   <div class="sec-head"><h2>How ordering works</h2></div>
   <div class="steps">
-    <div class="step"><b>1</b><h3>Pick and checkout</h3><p>Add items to your cart and enter your delivery details. No account needed.</p></div>
-    <div class="step"><b>2</b><h3>We confirm with you</h3><p>We contact you to confirm your order and payment before anything ships.</p></div>
-    <div class="step"><b>3</b><h3>Track to your door</h3><p>Once shipped you get tracking. Check status any time with "Track order".</p></div>
+    <div class="step"><b>1</b><h3 id="step1Title">Pick and checkout</h3><p id="step1Text">Add items to your cart and enter your delivery details. No account needed.</p></div>
+    <div class="step"><b>2</b><h3 id="step2Title">We confirm with you</h3><p id="step2Text">We contact you to confirm your order and payment before anything ships.</p></div>
+    <div class="step"><b>3</b><h3 id="step3Title">Track to your door</h3><p id="step3Text">Once shipped you get tracking. Check status any time with "Track order".</p></div>
+  </div>
+</div></section>
+
+<section id="shipping" style="background:#fff;border-block:1px solid var(--line)"><div class="wrap">
+  <div class="sec-head"><h2>Shipping &amp; returns, honestly</h2></div>
+  <div class="steps">
+    <div class="step"><h3>Shipping</h3><p id="shipInfo"></p></div>
+    <div class="step"><h3>Returns</h3><p id="retInfo"></p></div>
+    <div class="step"><h3>Questions?</h3><p>Email <a id="shipMail" href="#"></a>. We are a small shop and will reply as soon as we can.</p></div>
   </div>
 </div></section>
 
 <section><div class="wrap">
   <div class="band">
-    <div><h2>Get 10% off your first order</h2><p id="couponLine">Join our list for new arrivals and offers. No spam.</p></div>
+    <div><h2 id="couponTitle">Get 10% off your first order</h2><p id="couponLine">Join our list for new arrivals and offers. No spam.</p></div>
     <form id="subForm"><input type="email" id="subEmail" placeholder="Your email" required aria-label="Email"><button class="btn">Join</button></form>
   </div>
   <div class="msg" id="subMsg" style="text-align:center"></div>
@@ -232,7 +253,7 @@ footer .logo{color:#fff}
 <footer><div class="wrap">
   <div class="cols">
     <div><a class="logo" href="/" id="flogo">Shop</a><p id="ftag" style="max-width:340px"></p></div>
-    <div><h4>Help</h4><a href="#faq">FAQ</a><a href="#" data-modal="ship">Shipping policy</a><a href="#" data-modal="ret">Returns policy</a><a href="#" id="ftrack">Track order</a></div>
+    <div><h4>Help</h4><a href="#faq">FAQ</a><a href="#shipping">Shipping &amp; returns</a><a href="#" data-modal="ret">Returns policy</a><a href="#" id="ftrack">Track order</a></div>
     <div><h4>Contact</h4><a id="fmail" href="#"></a><a href="#" id="fchat">Chat with us</a></div>
   </div>
   <div class="small" id="copy"></div>
@@ -249,6 +270,11 @@ footer .logo{color:#fff}
 <div class="modal" id="pm"><div class="ov show" data-close></div><div class="mbox" id="pmBox" style="position:relative;z-index:1"></div></div>
 <div class="modal" id="info"><div class="ov show" data-close></div><div class="mbox narrow" style="position:relative;z-index:1"><button class="x" data-close aria-label="Close">×</button><div id="infoBody"></div></div></div>
 
+<div class="buybar" id="buyBar">
+  <div class="bbm"><b id="bbTitle">Shop essentials</b><span id="bbSub">Honest prices in USD</span></div>
+  <button class="btn" id="bbBtn">Shop now</button>
+</div>
+
 <button class="chatbtn" id="chatOpen" aria-label="Open chat">💬 <span id="chatLabel">Chat with us</span></button>
 <section class="chat" id="chat" aria-label="Chat assistant">
   <div class="ch"><div><b id="agentName">Assistant</b><small>Usually replies in seconds</small></div><button id="chatClose" aria-label="Close chat">×</button></div>
@@ -261,9 +287,11 @@ footer .logo{color:#fff}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let S={}, P=[], cat='All', term='', sort='feat', coupon=null;
+let S={}, P=[], cat='All', term='', sort='feat', coupon=null, currentProduct=null;
 let cart=[]; try{cart=JSON.parse(localStorage.getItem('cart')||'[]')}catch{}
-const money=n=>S.currencySymbol+Number(n).toFixed(2);
+const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const money=n=>usd.format(Number(n)||0);
+const preMode=()=>S.checkoutMode==='preorder';
 const palette=[['#dcebe3','#bcd9ca'],['#f6e6c4','#ecd199'],['#f3d9d0','#e8bcae'],['#d7e3f0','#b9cde3'],['#e4dcf0','#cdbfe3'],['#f0e6d7','#e2cfb0']];
 const colors=p=>{let h=0;for(const c of p.id)h=(h*31+c.charCodeAt(0))>>>0;const [a,b]=palette[h%palette.length];return `--c1:${a};--c2:${b}`};
 const pic=p=>`<div class="pimg" style="${colors(p)}">${p.image?`<img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">`:esc(p.icon||'🛍️')}`;
@@ -273,16 +301,33 @@ const post=(u,b)=>fetch(u,{method:'POST',headers:{'content-type':'application/js
 
 async function init(){
   [S,P]=await Promise.all([fetch('/api/settings').then(r=>r.json()),fetch('/api/products').then(r=>r.json())]);
+  const isPre=preMode();
   $('#logo').innerHTML=$('#flogo').innerHTML=esc(S.storeName).replace(/(.)$/,'<span>$1</span>');
-  $('#bar').innerHTML=`Free shipping over <b>${money(S.freeShippingOver)}</b> &middot; Use code <b>${esc(S.coupon.code)}</b> for ${S.coupon.percent}% off your first order`;
+  $('#bar').innerHTML=isPre
+    ? `Pre-order / waitlist open &middot; <b>No payment taken</b> &middot; We email you when ordering opens`
+    : `Free shipping over <b>${money(S.freeShippingOver)}</b>${S.coupon?.code?` &middot; Use code <b>${esc(S.coupon.code)}</b> for ${S.coupon.percent}% off your first order`:''}`;
   $('#heroTitle').textContent=S.tagline;
-  $('#eyebrow').textContent=`${S.coupon.percent}% off your first order`;
-  $('#couponLine').textContent=`Join our list and use ${S.coupon.code} for ${S.coupon.percent}% off. New arrivals and offers only, no spam.`;
+  $('#eyebrow').textContent=isPre?'Pre-order / waitlist open':(S.coupon?.code?`${S.coupon.percent}% off your first order`:'Honest products, honest prices');
+  $('#couponTitle').textContent=S.coupon?.code?`Get ${S.coupon.percent}% off your first order`:'Join our list for new arrivals';
+  $('#couponLine').textContent=S.coupon?.code?`Join our list and use ${S.coupon.code} for ${S.coupon.percent}% off. New arrivals and offers only, no spam.`:'Join our list for new arrivals and honest updates. No spam.';
   $('#faqShip').textContent=S.shippingPolicy;$('#faqRet').textContent=S.returnPolicy;$('#faqPay').textContent=S.paymentNote;
+  $('#shipInfo').textContent=`${S.shippingPolicy} Flat shipping is ${money(S.shippingFlat)}, and it is free on orders over ${money(S.freeShippingOver)}.`;
+  $('#retInfo').textContent=S.returnPolicy;
+  $('#shipMail').textContent=S.contactEmail;$('#shipMail').href='mailto:'+S.contactEmail;
+  $('#trustPay').innerHTML=isPre?'<b>No payment taken</b>Waitlist only — no card needed':'<b>No card charged online</b>We confirm your order first';
+  if(isPre){
+    $('#step1Title').textContent='Pick what you like';$('#step1Text').textContent='Add the products you are interested in to your waitlist.';
+    $('#step2Title').textContent='Join the waitlist';$('#step2Text').textContent='Leave your email. No payment is taken and no address is needed.';
+    $('#step3Title').textContent='We email you';$('#step3Text').textContent='When ordering opens, we contact you with the next step.';
+  }else{
+    $('#step1Title').textContent='Pick and checkout';$('#step1Text').textContent='Add items to your cart and enter your delivery details. No account needed.';
+    $('#step2Title').textContent='We confirm with you';$('#step2Text').textContent='We contact you to confirm your order and payment before anything ships.';
+    $('#step3Title').textContent='Track to your door';$('#step3Text').textContent='Once shipped you get tracking. Check status any time with "Track order".';
+  }
   $('#ftag').textContent=S.tagline;$('#fmail').textContent=S.contactEmail;$('#fmail').href='mailto:'+S.contactEmail;
   $('#copy').textContent=`© ${new Date().getFullYear()} ${S.storeName}. All rights reserved.`;
   $('#agentName').textContent=S.agentName+' · '+S.storeName+' assistant';
-  renderChips();renderGrid();renderCart();route();
+  renderChips();renderGrid();renderCart();updateBuyBar();route();
 }
 function renderChips(){
   const cats=['All',...new Set(P.map(p=>p.category))];
@@ -291,32 +336,46 @@ function renderChips(){
 function renderGrid(){
   let l=P.filter(p=>(cat==='All'||p.category===cat)&&(!term||(p.name+p.description+p.category).toLowerCase().includes(term)));
   if(sort==='low')l.sort((a,b)=>a.price-b.price);if(sort==='high')l.sort((a,b)=>b.price-a.price);
-  $('#grid').innerHTML=l.length?l.map(p=>`<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}">
+  const isPre=preMode();
+  $('#grid').innerHTML=l.length?l.map(p=>{
+    const canAdd=isPre||p.inStock!==false;
+    const label=isPre?'Join waitlist':(p.inStock===false?'Sold out':'Add to cart');
+    return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}">
     ${pic(p)}${p.badge?`<span class="badge">${esc(p.badge)}</span>`:''}${p.comparePrice>p.price?`<span class="badge sale">-${Math.round((1-p.price/p.comparePrice)*100)}%</span>`:''}</div>
     <div class="cbody"><span class="cat">${esc(p.category)}</span><h3>${esc(p.name)}</h3>
     <div class="price">${money(p.price)}${p.comparePrice>p.price?`<s>${money(p.comparePrice)}</s>`:''}</div>
-    <button class="btn sm" data-add="${esc(p.id)}" ${p.inStock===false?'disabled':''}>${p.inStock===false?'Sold out':'Add to cart'}</button></div></article>`).join(''):'<p class="empty">No products match your search.</p>';
+    ${p.bullets?.length?`<ul class="points">${p.bullets.slice(0,3).map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`:''}
+    <button class="btn sm" data-add="${esc(p.id)}" ${canAdd?'':'disabled'}>${label}</button></div></article>`;
+  }).join(''):'<p class="empty">No products match your search.</p>';
 }
 /* product detail */
 function openProduct(id,push=true){
   const p=P.find(x=>x.id===id);if(!p)return;
+  currentProduct=id;
+  const isPre=preMode();
+  const canAdd=isPre||p.inStock!==false;
+  const label=isPre?'Join waitlist':(p.inStock===false?'Sold out':'Add to cart');
   $('#pmBox').innerHTML=`<button class="x" data-close aria-label="Close">×</button><div class="detail">${pic(p)}${p.badge?`<span class="badge">${esc(p.badge)}</span>`:''}</div>
   <div class="dinfo"><span class="cat">${esc(p.category)}</span><h2>${esc(p.name)}</h2>
   <div class="price">${money(p.price)}${p.comparePrice>p.price?`<s>${money(p.comparePrice)}</s>`:''}</div>
   <p style="margin:0;color:var(--muted)">${esc(p.description)}</p>
   ${p.bullets?.length?`<ul>${p.bullets.map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`:''}
-  <div class="ship">🚚 ${esc(S.shippingPolicy)}</div>
-  <div class="row"><button class="btn" data-add="${esc(p.id)}" ${p.inStock===false?'disabled':''}>${p.inStock===false?'Sold out':'Add to cart'}</button>
+  <div class="ship">🚚 ${esc(S.shippingPolicy)}<br>↩️ ${esc(S.returnPolicy)}</div>
+  <div class="row"><button class="btn" data-add="${esc(p.id)}" ${canAdd?'':'disabled'}>${label}</button>
+  <button class="btn ghost" data-buy="${esc(p.id)}" ${canAdd?'':'disabled'}>${isPre?'Join waitlist now':'Buy now'}</button>
   <button class="btn ghost" data-ask="${esc(p.name)}">Ask about this</button>
   <button class="btn ghost" data-share="${esc(p.id)}">Share</button></div></div></div>`;
   $('#pm').classList.add('show');document.body.style.overflow='hidden';
   if(push)history.pushState({p:id},'','/product/'+id+location.search);
   document.title=p.name+' | '+S.storeName;
+  updateBuyBar();
 }
 function closeProduct(push=true){
+  currentProduct=null;
   $('#pm').classList.remove('show');document.body.style.overflow='';
   if(push&&location.pathname.startsWith('/product/'))history.pushState({},'','/'+location.search);
   document.title=S.storeName+' | '+S.tagline;
+  updateBuyBar();
 }
 function route(){const m=location.pathname.match(/^\/product\/(.+)$/);if(m)openProduct(decodeURIComponent(m[1]),false);}
 addEventListener('popstate',()=>{closeProduct(false);route()});
@@ -324,31 +383,58 @@ addEventListener('popstate',()=>{closeProduct(false);route()});
 function lines(){return cart.map(c=>({p:P.find(x=>x.id===c.id),qty:c.qty})).filter(l=>l.p)}
 function totals(){
   const ls=lines();const sub=ls.reduce((a,l)=>a+l.p.price*l.qty,0);
-  const disc=coupon?+(sub*S.coupon.percent/100).toFixed(2):0;
+  const disc=coupon&&S.coupon?+(sub*S.coupon.percent/100).toFixed(2):0;
   const ship=!ls.length?0:(sub-disc>=S.freeShippingOver?0:S.shippingFlat);
   return {ls,sub,disc,ship,total:sub-disc+ship};
 }
 function addToCart(id){
+  const p=P.find(x=>x.id===id);if(!p)return false;
+  if(p.inStock===false&&!preMode()){toast('This item is sold out');return false}
   const c=cart.find(x=>x.id===id);if(c)c.qty=Math.min(c.qty+1,20);else cart.push({id,qty:1});
-  saveCart();renderCart();toast('Added to cart');
+  saveCart();renderCart();updateBuyBar();toast(preMode()?'Added to your list':'Added to cart');
+  return true;
 }
 function renderCart(){
   const t=totals();$('#cartCount').textContent=t.ls.reduce((a,l)=>a+l.qty,0);
-  $('#dtitle').textContent='Your cart';
-  if(!t.ls.length){$('#cartBody').innerHTML='<p class="empty">Your cart is empty.</p>';$('#cartFoot').innerHTML='';return}
+  const isPre=preMode();
+  $('#dtitle').textContent=isPre?'Your waitlist items':'Your cart';
+  if(!t.ls.length){$('#cartBody').innerHTML='<p class="empty">Your cart is empty.</p>';$('#cartFoot').innerHTML='';updateBuyBar();return}
   $('#cartBody').innerHTML=t.ls.map(l=>`<div class="line"><div class="t" style="${colors(l.p)}">${l.p.image?`<img src="${esc(l.p.image)}" alt="">`:esc(l.p.icon||'🛍️')}</div>
    <div class="m"><b>${esc(l.p.name)}</b>${money(l.p.price)}<div style="margin-top:6px"><span class="qty"><button data-dec="${esc(l.p.id)}" aria-label="Less">−</button><span>${l.qty}</span><button data-inc="${esc(l.p.id)}" aria-label="More">+</button></span><button class="rm" data-rm="${esc(l.p.id)}">Remove</button></div></div></div>`).join('');
   const need=Math.max(0,S.freeShippingOver-(t.sub-t.disc));
-  $('#cartFoot').innerHTML=`<div class="msg" style="margin:0 0 6px">${need>0?`Add ${money(need)} more for free shipping`:'You get free shipping 🎉'}</div>
-   <div class="coupon"><input id="cin" placeholder="Coupon code" value="${coupon?esc(S.coupon.code):''}"><button class="btn ghost sm" id="capply">Apply</button></div>
-   <div class="sum"><span>Subtotal</span><span>${money(t.sub)}</span></div>
-   ${t.disc?`<div class="sum"><span>Discount</span><span>-${money(t.disc)}</span></div>`:''}
-   <div class="sum"><span>Shipping</span><span>${t.ship?money(t.ship):'Free'}</span></div>
-   <div class="sum t"><span>Total</span><span>${money(t.total)}</span></div>
-   <button class="btn" style="width:100%;margin-top:12px" id="toCheckout">Checkout</button>`;
+  let foot;
+  if(isPre){
+    foot=`<div class="msg" style="margin:0 0 6px">No payment is taken. This is a waitlist, not an order.</div>
+      <div class="sum"><span>Subtotal</span><span>${money(t.sub)}</span></div>
+      <div class="sum t"><span>Estimated value</span><span>${money(t.sub)}</span></div>
+      <button class="btn" style="width:100%;margin-top:12px" id="toCheckout">Join waitlist</button>`;
+  }else{
+    foot=`<div class="msg" style="margin:0 0 6px">${need>0?`Add ${money(need)} more for free shipping`:'You get free shipping 🎉'}</div>
+      <div class="coupon"><input id="cin" placeholder="Coupon code" value="${coupon&&S.coupon?esc(S.coupon.code):''}"><button class="btn ghost sm" id="capply">Apply</button></div>
+      <div class="sum"><span>Subtotal</span><span>${money(t.sub)}</span></div>
+      ${t.disc?`<div class="sum"><span>Discount</span><span>-${money(t.disc)}</span></div>`:''}
+      <div class="sum"><span>Shipping</span><span>${t.ship?money(t.ship):'Free'}</span></div>
+      <div class="sum t"><span>Total</span><span>${money(t.total)}</span></div>
+      <button class="btn" style="width:100%;margin-top:12px" id="toCheckout">Checkout</button>`;
+  }
+  $('#cartFoot').innerHTML=foot;
+  updateBuyBar();
 }
 function checkoutForm(){
   const t=totals();
+  if(preMode()){
+    $('#dtitle').textContent='Join the waitlist';
+    $('#cartBody').innerHTML=`<form class="f" id="ofm">
+     <p style="margin:0;color:var(--muted)">No payment is taken. Tell us where to email you when ordering opens.</p>
+     <label>Email<input name="email" type="email" required maxlength="120" autocomplete="email"></label>
+     <label>Name (optional)<input name="name" maxlength="80" autocomplete="name"></label>
+     <label>Anything you want us to know? (optional)<textarea name="note" rows="2" maxlength="300"></textarea></label>
+     <div class="msg err" id="oerr"></div></form>`;
+    $('#cartFoot').innerHTML=`<div class="sum"><span>Items</span><span>${t.ls.reduce((a,l)=>a+l.qty,0)}</span></div>
+     <div class="sum t" style="border:0;margin:0 0 10px"><span>Estimated value</span><span>${money(t.sub)}</span></div>
+     <button class="btn" style="width:100%" id="place">Join waitlist</button><button class="btn ghost" style="width:100%;margin-top:8px" id="backCart">Back to list</button>`;
+    return;
+  }
   $('#dtitle').textContent='Checkout';
   $('#cartBody').innerHTML=`<form class="f" id="ofm">
    <label>Full name<input name="name" required maxlength="80" autocomplete="name"></label>
@@ -362,16 +448,46 @@ function checkoutForm(){
 }
 async function placeOrder(){
   const f=$('#ofm');if(!f.reportValidity())return;
-  const btn=$('#place');btn.disabled=true;btn.textContent='Placing order...';
+  const isPre=preMode();
+  const btn=$('#place');btn.disabled=true;btn.textContent=isPre?'Joining...':'Placing order...';
   const fd=Object.fromEntries(new FormData(f));
   try{
+    if(isPre){
+      await post('/api/waitlist',{items:cart,email:fd.email,name:fd.name,note:fd.note,source:new URLSearchParams(location.search).get('utm_source')||''});
+      cart=[];coupon=null;saveCart();renderCart();$('#dtitle').textContent='You are on the list';
+      $('#cartBody').innerHTML=`<div style="text-align:center;padding:30px 10px"><div style="font-size:56px">✅</div><h3>Thanks for your interest!</h3><p>We saved your email and the items you want.</p><p style="color:var(--muted)">No payment was taken. We will email you when ordering opens.</p></div>`;
+      $('#cartFoot').innerHTML='<button class="btn" style="width:100%" id="done">Continue shopping</button>';
+      updateBuyBar();
+      return;
+    }
     const r=await post('/api/orders',{items:cart,coupon:coupon?S.coupon.code:null,customer:fd,source:new URLSearchParams(location.search).get('utm_source')||''});
     cart=[];coupon=null;saveCart();renderCart();$('#dtitle').textContent='Order received';
     $('#cartBody').innerHTML=`<div style="text-align:center;padding:30px 10px"><div style="font-size:56px">✅</div><h3>Thank you!</h3><p>Your order number is <b>${esc(r.id)}</b>.<br>Total: ${money(r.total)}</p><p style="color:var(--muted)">We will contact you on the phone number you gave to confirm your order. Keep your order number to track it.</p></div>`;
     $('#cartFoot').innerHTML='<button class="btn" style="width:100%" id="done">Continue shopping</button>';
-  }catch(e){$('#oerr').textContent=e.message;btn.disabled=false;btn.textContent='Place order'}
+    updateBuyBar();
+  }catch(e){$('#oerr').textContent=e.message;btn.disabled=false;btn.textContent=isPre?'Join waitlist':'Place order'}
 }
-const openCart=()=>{$('#drawer').classList.add('show');$('#ov').classList.add('show');renderCart()};
+function updateBuyBar(){
+  if(!$('#buyBar'))return;
+  const isPre=preMode();
+  const t=totals();
+  const p=currentProduct?P.find(x=>x.id===currentProduct):null;
+  if(p){
+    $('#bbTitle').textContent=p.name;
+    $('#bbSub').textContent=`${money(p.price)}${isPre?' · no payment':p.inStock===false?' · sold out':' · in stock'}`;
+    $('#bbBtn').textContent=isPre?'Join waitlist':'Buy now';
+  }else if(t.ls.length){
+    const qty=t.ls.reduce((a,l)=>a+l.qty,0);
+    $('#bbTitle').textContent=`${qty} item${qty===1?'':'s'} in ${isPre?'your list':'your cart'}`;
+    $('#bbSub').textContent=`${money(isPre?t.sub:t.total)} · ${isPre?'no payment taken':'shipping calculated at checkout'}`;
+    $('#bbBtn').textContent=isPre?'Join waitlist':'Checkout';
+  }else{
+    $('#bbTitle').textContent=S.tagline||'Shop essentials';
+    $('#bbSub').textContent=`Free shipping over ${money(S.freeShippingOver)}`;
+    $('#bbBtn').textContent=isPre?'Join waitlist':'Shop now';
+  }
+}
+const openCart=()=>{$('#chat').classList.remove('show');$('#chatOpen').style.display='';$('#drawer').classList.add('show');$('#ov').classList.add('show');renderCart()};
 const closeCart=()=>{$('#drawer').classList.remove('show');$('#ov').classList.remove('show')};
 /* info modals */
 function info(html){$('#infoBody').innerHTML=html;$('#info').classList.add('show')}
@@ -406,6 +522,7 @@ async function send(text){
 document.addEventListener('click',e=>{
   const t=e.target;
   const add=t.closest('[data-add]');if(add){e.stopPropagation();addToCart(add.dataset.add);return}
+  const buy=t.closest('[data-buy]');if(buy){e.stopPropagation();const id=buy.dataset.buy;if(addToCart(id)){closeProduct();openCart();checkoutForm()}return}
   if(t.closest('[data-close]')){if(t.closest('#info'))$('#info').classList.remove('show');else closeProduct();return}
   const ask=t.closest('[data-ask]');if(ask){closeProduct();openChat(`Tell me more about the ${ask.dataset.ask}`);return}
   const sh=t.closest('[data-share]');if(sh){const u=location.origin+'/product/'+sh.dataset.share;(navigator.share?navigator.share({title:S.storeName,url:u}):navigator.clipboard.writeText(u).then(()=>toast('Link copied'))).catch(()=>{});return}
@@ -416,11 +533,18 @@ document.addEventListener('click',e=>{
   if(inc){const c=cart.find(x=>x.id===inc.dataset.inc);c.qty=Math.min(c.qty+1,20);saveCart();renderCart();return}
   if(dec){const c=cart.find(x=>x.id===dec.dataset.dec);c.qty--;if(c.qty<1)cart=cart.filter(x=>x!==c);saveCart();renderCart();return}
   if(rm){cart=cart.filter(x=>x.id!==rm.dataset.rm);saveCart();renderCart();return}
-  if(t.closest('#capply')){const v=$('#cin').value.trim().toUpperCase();if(v===S.coupon.code.toUpperCase()){coupon=true;toast('Coupon applied')}else{coupon=null;toast('Invalid coupon')}renderCart();return}
+  if(t.closest('#capply')){const v=$('#cin').value.trim().toUpperCase();if(v&&S.coupon&&v===S.coupon.code.toUpperCase()){coupon=true;toast('Coupon applied')}else{coupon=null;toast('Invalid coupon')}renderCart();return}
   if(t.closest('#toCheckout')){checkoutForm();return}
   if(t.closest('#backCart')){renderCart();return}
   if(t.closest('#place')){placeOrder();return}
   if(t.closest('#done')){closeCart();return}
+  if(t.closest('#bbBtn')){
+    const id=currentProduct;
+    if(id){if(addToCart(id)){closeProduct();openCart();checkoutForm()}}
+    else if(totals().ls.length){openCart();checkoutForm()}
+    else document.getElementById('shop').scrollIntoView({behavior:'smooth'});
+    return;
+  }
   if(t.closest('#cartBtn'))openCart();
   if(t.closest('#closeCart')||t===$('#ov'))closeCart();
   if(t.closest('#trackBtn')||t.closest('#ftrack')){e.preventDefault();trackModal()}
@@ -433,13 +557,14 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('card')){e.preventDefault();openProduct(e.target.dataset.id)}
 });
 document.addEventListener('submit',async e=>{
+  if(e.target.id==='ofm'){e.preventDefault();placeOrder();return}
   if(e.target.id==='tf'){e.preventDefault();const fd=Object.fromEntries(new FormData(e.target));
     try{const r=await fetch('/api/orders/track?'+new URLSearchParams(fd)).then(async x=>{const j=await x.json();if(!x.ok)throw new Error(j.error);return j});
       $('#tmsg').className='msg ok';$('#tmsg').textContent=`Order ${r.id}: ${r.status.replace(/-/g,' ')}${r.tracking?` · Tracking: ${r.tracking}`:''}`}
     catch(er){$('#tmsg').className='msg err';$('#tmsg').textContent=er.message}}
 });
 $('#cf').addEventListener('submit',e=>{e.preventDefault();const v=$('#ci').value;$('#ci').value='';send(v)});
-$('#subForm').addEventListener('submit',async e=>{e.preventDefault();try{await post('/api/subscribe',{email:$('#subEmail').value});$('#subMsg').className='msg ok';$('#subMsg').textContent=`Welcome! Use code ${S.coupon.code} on your first order.`;e.target.reset()}catch(er){$('#subMsg').className='msg err';$('#subMsg').textContent=er.message}});
+$('#subForm').addEventListener('submit',async e=>{e.preventDefault();try{await post('/api/subscribe',{email:$('#subEmail').value});$('#subMsg').className='msg ok';$('#subMsg').textContent=S.coupon?.code?`Welcome! Use code ${S.coupon.code} on your first order.`:'Welcome! You are on the list.';e.target.reset()}catch(er){$('#subMsg').className='msg err';$('#subMsg').textContent=er.message}});
 $('#q').addEventListener('input',e=>{term=e.target.value.toLowerCase().trim();renderGrid()});
 $('#sort').addEventListener('change',e=>{sort=e.target.value;renderGrid()});
 init();

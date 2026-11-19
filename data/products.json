@@ -12,6 +12,9 @@
     "bullets": ["10,000mAh capacity", "Magnetic wireless charging for compatible phones", "USB-C input and output", "Slim pocket-friendly body"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -27,6 +30,9 @@
     "bullets": ["380ml cup with carry loop", "USB-C rechargeable", "Six-blade stainless steel head", "BPA-free cup"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -42,6 +48,9 @@
     "bullets": ["Gradual brightening wake-up light", "Adjustable brightness", "Multiple alarm sounds", "USB powered"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -57,6 +66,9 @@
     "bullets": ["Aluminum alloy frame", "Adjustable height", "Folds flat for travel", "Fits most 10-16 inch laptops"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -72,6 +84,9 @@
     "bullets": ["750ml capacity", "Double-wall vacuum insulation", "Leak-resistant lid", "Wide mouth for ice"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -87,6 +102,9 @@
     "bullets": ["12 pieces plus holder", "Heat-resistant silicone", "Safe for non-stick cookware", "Dishwasher friendly"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -102,6 +120,9 @@
     "bullets": ["Bluetooth 5.3", "Charging case included", "Touch controls", "Built-in microphone for calls"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   },
   {
@@ -117,6 +138,9 @@
     "bullets": ["Strong magnetic hold", "360 degree rotation", "Fits most phones with the included metal plate", "Easy one-hand use"],
     "inStock": true,
     "active": true,
+    "supplierCost": 0,
+    "shippingCost": 0,
+    "paymentFees": 0,
     "supplierUrl": ""
   }
 ]
