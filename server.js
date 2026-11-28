@@ -23,6 +23,12 @@ if (!!UPSTASH_URL !== !!UPSTASH_TOKEN) {
 }
 const UPSTASH = !!(UPSTASH_URL && UPSTASH_TOKEN);
 const STORAGE = UPSTASH ? 'upstash' : 'local';
+const TELEGRAM_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TELEGRAM_CHAT_ID = (process.env.TELEGRAM_CHAT_ID || '').trim();
+if (!!TELEGRAM_TOKEN !== !!TELEGRAM_CHAT_ID) {
+  console.warn('[telegram] Set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or neither; alerts are off.');
+}
+const TELEGRAM = !!(TELEGRAM_TOKEN && TELEGRAM_CHAT_ID);
 
 let ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 if (!ADMIN_PASSWORD) {
@@ -33,8 +39,8 @@ if (!ADMIN_PASSWORD) {
 /* ---------- tiny JSON storage ---------- */
 fs.mkdirSync(DATA, { recursive: true });
 const file = (n) => path.join(DATA, n + '.json');
-const STORE_KEYS = ['products', 'settings', 'orders', 'waitlist', 'chats', 'promo', 'subscribers', 'autopilot'];
-const STORE_DEFAULTS = { products: [], settings: {}, orders: [], waitlist: [], chats: [], promo: [], subscribers: [], autopilot: {} };
+const STORE_KEYS = ['products', 'settings', 'orders', 'waitlist', 'chats', 'promo', 'subscribers', 'autopilot', 'results'];
+const STORE_DEFAULTS = { products: [], settings: {}, orders: [], waitlist: [], chats: [], promo: [], subscribers: [], autopilot: {}, results: { days: {} } };
 const cache = UPSTASH ? new Map() : null;
 const redisKey = (name) => 'shop:' + encodeURIComponent(name);
 
@@ -116,6 +122,151 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const clip = (s, n) => String(s ?? '').trim().slice(0, n);
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const key = part.slice(0, i).trim();
+    if (!key) continue;
+    const raw = part.slice(i + 1).trim();
+    try { out[key] = decodeURIComponent(raw); } catch { out[key] = raw; }
+  }
+  return out;
+}
+function setCookie(req, res, name, value, days) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/', `Max-Age=${Math.max(1, days) * 86400}`, 'SameSite=Lax', 'HttpOnly'];
+  if (req.secure || req.get('x-forwarded-proto') === 'https') parts.push('Secure');
+  res.append('Set-Cookie', parts.join('; '));
+}
+const REF_ALIASES = {
+  ig: 'instagram', insta: 'instagram', instagram: 'instagram', tiktok: 'tiktok', tt: 'tiktok',
+  pin: 'pinterest', pinterest: 'pinterest', fb: 'facebook', facebook: 'facebook', x: 'x',
+  twitter: 'x', wa: 'whatsapp', whatsapp: 'whatsapp', email: 'email', direct: 'direct',
+};
+function normalizeRef(value) {
+  let s = clip(value, 80).toLowerCase().trim();
+  if (!s) return '';
+  s = s.replace(/^https?:\/\/[^/]+\//, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return (REF_ALIASES[s] || s).slice(0, 40);
+}
+function refFromRequest(req, fallback) {
+  const queryRef = normalizeRef(req.query.ref || req.query.utm_source);
+  if (queryRef) return queryRef;
+  const cookieRef = normalizeRef(parseCookies(req).shop_ref);
+  if (cookieRef) return cookieRef;
+  return normalizeRef(fallback) || 'direct';
+}
+function rememberRef(req, res, ref) {
+  const queryRef = normalizeRef(req.query.ref || req.query.utm_source);
+  if (queryRef) setCookie(req, res, 'shop_ref', queryRef, 7);
+  else if (!parseCookies(req).shop_ref) setCookie(req, res, 'shop_ref', ref || 'direct', 7);
+}
+const dayKey = (date = new Date()) => date.toISOString().slice(0, 10);
+const METRIC_KEYS = ['visits', 'addToCarts', 'orders', 'waitlists', 'waitlistValue', 'revenue', 'refunds', 'refundedRevenue'];
+const emptyMetrics = () => ({ visits: 0, addToCarts: 0, orders: 0, waitlists: 0, waitlistValue: 0, revenue: 0, refunds: 0, refundedRevenue: 0 });
+function addMetrics(target, source) {
+  for (const key of METRIC_KEYS) target[key] = round2(num(target[key]) + num(source[key]));
+  return target;
+}
+function bumpMetric(target, key, amount = 1) {
+  target[key] = round2(num(target[key]) + amount);
+  return target;
+}
+function resultsDay(results) {
+  if (!results.days || typeof results.days !== 'object') results.days = {};
+  const key = dayKey();
+  if (!results.days[key] || typeof results.days[key] !== 'object') results.days[key] = { channels: {}, products: {} };
+  const day = results.days[key];
+  if (!day.channels || typeof day.channels !== 'object') day.channels = {};
+  if (!day.products || typeof day.products !== 'object') day.products = {};
+  return day;
+}
+function channelMetrics(day, ref) {
+  const key = ref || 'direct';
+  if (!day.channels[key]) day.channels[key] = emptyMetrics();
+  return day.channels[key];
+}
+function variantMetrics(day, productId, variant) {
+  if (!day.products[productId] || typeof day.products[productId] !== 'object') day.products[productId] = {};
+  if (!day.products[productId][variant]) day.products[productId][variant] = emptyMetrics();
+  return day.products[productId][variant];
+}
+function pruneResults(results) {
+  const cutoff = dayKey(new Date(Date.now() - 89 * 864e5));
+  for (const key of Object.keys(results.days || {})) if (key < cutoff) delete results.days[key];
+}
+let resultsQueue = Promise.resolve();
+function recordResults(mutator) {
+  resultsQueue = resultsQueue.then(async () => {
+    let results = load('results', { days: {} });
+    if (!results || typeof results !== 'object') results = { days: {} };
+    mutator(results);
+    pruneResults(results);
+    await save('results', results);
+  }).catch((e) => {
+    console.warn(`[results] update failed${e && e.code ? ` (${e.code})` : ''}`);
+  });
+  return resultsQueue;
+}
+function recordPageView(ref) {
+  recordResults((r) => bumpMetric(channelMetrics(resultsDay(r), ref), 'visits'));
+}
+function recordProductView(productId, variant) {
+  if (!variant) return;
+  recordResults((r) => bumpMetric(variantMetrics(resultsDay(r), productId, variant), 'visits'));
+}
+function recordAddToCart(ref, productId, variant) {
+  recordResults((r) => {
+    const day = resultsDay(r);
+    bumpMetric(channelMetrics(day, ref), 'addToCarts');
+    if (variant) bumpMetric(variantMetrics(day, productId, variant), 'addToCarts');
+  });
+}
+function recordOrderResults(order) {
+  recordResults((r) => {
+    const day = resultsDay(r);
+    const channel = channelMetrics(day, order.ref || 'direct');
+    bumpMetric(channel, 'orders');
+    bumpMetric(channel, 'revenue', num(order.total));
+    for (const line of Array.isArray(order.lines) ? order.lines : []) {
+      if (!line.variant) continue;
+      const v = variantMetrics(day, line.id, line.variant);
+      bumpMetric(v, 'orders');
+      bumpMetric(v, 'revenue', num(line.price) * num(line.qty));
+    }
+  });
+}
+function recordWaitlistResults(entry) {
+  recordResults((r) => {
+    const day = resultsDay(r);
+    const channel = channelMetrics(day, entry.ref || 'direct');
+    bumpMetric(channel, 'waitlists');
+    bumpMetric(channel, 'waitlistValue', num(entry.estimatedTotal));
+    for (const item of Array.isArray(entry.items) ? entry.items : []) {
+      if (!item.variant) continue;
+      const v = variantMetrics(day, item.id, item.variant);
+      bumpMetric(v, 'waitlists');
+      bumpMetric(v, 'waitlistValue', num(item.price) * num(item.qty));
+    }
+  });
+}
+function recordRefundResults(order, sign = 1) {
+  recordResults((r) => {
+    const day = resultsDay(r);
+    const channel = channelMetrics(day, order.ref || 'direct');
+    bumpMetric(channel, 'refunds', sign);
+    bumpMetric(channel, 'refundedRevenue', sign * num(order.total));
+    for (const line of Array.isArray(order.lines) ? order.lines : []) {
+      if (!line.variant) continue;
+      const v = variantMetrics(day, line.id, line.variant);
+      bumpMetric(v, 'refunds', sign);
+      bumpMetric(v, 'refundedRevenue', sign * num(line.price) * num(line.qty));
+    }
+  });
+}
+
+
 /* ---------- app ---------- */
 const app = express();
 app.set('trust proxy', 1);
@@ -163,7 +314,56 @@ const settings = () => {
 };
 const products = () => load('products', []);
 const checkoutMode = () => (settings().checkoutMode === 'preorder' ? 'preorder' : 'order_request');
-const publicProduct = ({ supplierUrl, supplierCost, shippingCost, paymentFees, ...pub }) => pub;
+function abConfig(product) {
+  const ab = product && product.ab;
+  if (!ab || !ab.enabled || !['headline', 'offer'].includes(ab.field)) return null;
+  if (!clip(ab.a, 1) || !clip(ab.b, 1)) return null;
+  return ab;
+}
+function abMap(req) {
+  if (req._abMap) return req._abMap;
+  const map = {};
+  for (const part of String(parseCookies(req).shop_ab || '').split(',')) {
+    const i = part.indexOf(':');
+    if (i < 1) continue;
+    const id = part.slice(0, i);
+    const variant = part.slice(i + 1).toUpperCase();
+    if (variant === 'A' || variant === 'B') map[id] = variant;
+  }
+  req._abMap = map;
+  return map;
+}
+function setAbCookie(req, res, map) {
+  const active = new Set(products().filter((p) => abConfig(p)).map((p) => p.id));
+  const value = Object.entries(map)
+    .filter(([id, variant]) => active.has(id) && (variant === 'A' || variant === 'B'))
+    .slice(0, 50)
+    .map(([id, variant]) => `${id}:${variant}`)
+    .join(',');
+  if (value) setCookie(req, res, 'shop_ab', value, 30);
+}
+function getProductVariant(req, res, product) {
+  if (!abConfig(product)) return null;
+  const map = abMap(req);
+  let variant = map[product.id];
+  if (variant !== 'A' && variant !== 'B') {
+    variant = crypto.randomInt(2) ? 'A' : 'B';
+    map[product.id] = variant;
+    setAbCookie(req, res, map);
+  }
+  return variant;
+}
+function publicProduct(product, variant) {
+  const { supplierUrl, supplierCost, shippingCost, paymentFees, ab, ...pub } = product;
+  if (abConfig(product) && (variant === 'A' || variant === 'B')) {
+    const text = ab[variant.toLowerCase()];
+    if (ab.field === 'headline') pub.headline = text;
+    else pub.offer = text;
+    pub.abVariant = variant;
+    pub.abField = ab.field;
+  }
+  return pub;
+}
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 function productEconomics(p) {
   const price = Math.max(0, round2(num(p.price)));
@@ -191,6 +391,117 @@ function orderEconomics(o) {
   return { costTotal, profit, marginPct: total > 0 ? round2((profit / total) * 100) : 0 };
 }
 const baseUrl = (req) => SITE_URL || `${req.protocol}://${req.get('host')}`;
+
+function withRates(metrics) {
+  const m = metrics || emptyMetrics();
+  return {
+    ...m,
+    netRevenue: round2(num(m.revenue) - num(m.refundedRevenue)),
+    conversionRate: num(m.visits) ? round2((num(m.orders) / num(m.visits)) * 100) : 0,
+    addToCartRate: num(m.visits) ? round2((num(m.addToCarts) / num(m.visits)) * 100) : 0,
+  };
+}
+function aggregateResults(results, days) {
+  const windowDays = Math.min(90, Math.max(1, parseInt(days, 10) || 7));
+  const cutoff = dayKey(new Date(Date.now() - (windowDays - 1) * 864e5));
+  const channels = {};
+  const productVariants = {};
+  let totalVisits = 0;
+  for (const [date, day] of Object.entries((results && results.days) || {})) {
+    if (date < cutoff) continue;
+    for (const [ref, metrics] of Object.entries(day.channels || {})) {
+      if (!channels[ref]) channels[ref] = emptyMetrics();
+      addMetrics(channels[ref], metrics);
+      totalVisits += num(metrics.visits);
+    }
+    for (const [productId, variants] of Object.entries(day.products || {})) {
+      if (!productVariants[productId]) productVariants[productId] = {};
+      for (const variant of ['A', 'B']) {
+        if (!variants[variant]) continue;
+        if (!productVariants[productId][variant]) productVariants[productId][variant] = emptyMetrics();
+        addMetrics(productVariants[productId][variant], variants[variant]);
+      }
+    }
+  }
+  return { channels, products: productVariants, totalVisits };
+}
+function resultsPayload(days = 7) {
+  const windowDays = Math.min(90, Math.max(1, parseInt(days, 10) || 7));
+  const agg = aggregateResults(load('results', { days: {} }), windowDays);
+  const all = products();
+  const channels = Object.entries(agg.channels)
+    .map(([ref, metrics]) => ({ ref, ...withRates(metrics) }))
+    .sort((a, b) => b.visits - a.visits);
+  const totals = channels.reduce((acc, channel) => addMetrics(acc, channel), emptyMetrics());
+  const rows = new Map();
+  for (const p of all.filter((x) => abConfig(x))) {
+    rows.set(p.id, { id: p.id, name: p.name, ab: { enabled: true, field: p.ab.field, a: p.ab.a, b: p.ab.b }, A: emptyMetrics(), B: emptyMetrics() });
+  }
+  for (const [id, variants] of Object.entries(agg.products)) {
+    const p = all.find((x) => x.id === id);
+    const row = rows.get(id) || {
+      id,
+      name: p ? p.name : id,
+      ab: p && abConfig(p) ? { enabled: true, field: p.ab.field, a: p.ab.a, b: p.ab.b } : null,
+      A: emptyMetrics(),
+      B: emptyMetrics(),
+    };
+    row.A = variants.A || emptyMetrics();
+    row.B = variants.B || emptyMetrics();
+    rows.set(id, row);
+  }
+  return {
+    days: windowDays,
+    totalVisits: agg.totalVisits,
+    totals: withRates(totals),
+    channels,
+    products: [...rows.values()].map((row) => ({ ...row, A: withRates(row.A), B: withRates(row.B) })),
+    generatedAt: new Date().toISOString(),
+  };
+}
+function resultFacts(payload) {
+  const lines = [
+    `Last ${payload.days} days: ${payload.totalVisits} visits, ${payload.totals.addToCarts} add-to-carts, ${payload.totals.orders} orders, ${payload.totals.waitlists} waitlist signups, ${payload.totals.refunds} refunds, $${payload.totals.netRevenue.toFixed(2)} net revenue.`,
+  ];
+  for (const c of payload.channels.slice(0, 8)) {
+    lines.push(`Channel ${c.ref}: ${c.visits} visits, ${c.addToCarts} add-to-carts, ${c.orders} orders, ${c.waitlists} waitlist, $${c.netRevenue.toFixed(2)} net.`);
+  }
+  for (const p of payload.products.filter((x) => x.ab)) {
+    lines.push(`A/B ${p.name} (${p.ab.field}): A ${p.A.visits} visits/${p.A.orders} orders; B ${p.B.visits} visits/${p.B.orders} orders.`);
+  }
+  return lines.join('\n');
+}
+function fallbackReview(payload) {
+  const lines = [
+    `Last ${payload.days} days: ${payload.totalVisits} visits, ${payload.totals.addToCarts} add-to-carts, ${payload.totals.orders} orders, ${payload.totals.waitlists} waitlist signups, $${payload.totals.netRevenue.toFixed(2)} net revenue.`,
+  ];
+  const top = payload.channels.slice().sort((a, b) => b.visits - a.visits)[0];
+  if (top) lines.push(`Top channel by visits: ${top.ref} (${top.visits} visits, ${top.orders} orders, $${top.netRevenue.toFixed(2)} net).`);
+  for (const p of payload.products.filter((x) => x.ab).slice(0, 3)) {
+    if (p.A.visits < 100 || p.B.visits < 100) {
+      lines.push(`${p.name}: not enough data yet for a reliable A/B result (A ${p.A.visits} visits, B ${p.B.visits} visits; 100 per variant needed).`);
+    } else {
+      const best = p.A.conversionRate >= p.B.conversionRate ? 'A' : 'B';
+      lines.push(`${p.name}: variant ${best} is ahead on conversion (A ${p.A.conversionRate.toFixed(1)}%, B ${p.B.conversionRate.toFixed(1)}%).`);
+    }
+  }
+  lines.push('Next step: keep the same links for another week, then compare again.');
+  return lines.map((line) => '- ' + line).join('\n');
+}
+async function notifyTelegram(text) {
+  if (!TELEGRAM) return;
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: clip(text, 3500), disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) console.warn(`[telegram] alert failed (HTTP ${response.status})`);
+  } catch (e) {
+    console.warn(`[telegram] alert failed${e && e.name ? ` (${e.name})` : ''}`);
+  }
+}
 
 /* ---------- AI ---------- */
 async function gemini({ system, contents, json = false, temperature = 0.6, maxTokens = 2048 }) {
@@ -276,8 +587,42 @@ app.get('/api/settings', (req, res) => {
 });
 
 app.get('/api/products', (req, res) => {
-  res.json(products().filter((p) => p.active !== false).map(publicProduct));
+  const map = abMap(req);
+  let changed = false;
+  const list = products().filter((p) => p.active !== false).map((p) => {
+    let variant = null;
+    if (abConfig(p)) {
+      variant = map[p.id];
+      if (variant !== 'A' && variant !== 'B') {
+        variant = crypto.randomInt(2) ? 'A' : 'B';
+        map[p.id] = variant;
+        changed = true;
+      }
+    }
+    return publicProduct(p, variant);
+  });
+  if (changed) setAbCookie(req, res, map);
+  res.set('Cache-Control', 'no-store');
+  res.set('Vary', 'Cookie');
+  res.json(list);
 });
+
+app.post('/api/track', limit('track_event', 120, 60 * 1000), wrap(async (req, res) => {
+  const event = clip(req.body.event, 30);
+  if (!['page_view', 'product_view', 'add_to_cart'].includes(event)) return res.status(400).json({ error: 'Unknown event' });
+  const ref = refFromRequest(req, req.body.ref);
+  rememberRef(req, res, ref);
+  if (event === 'page_view') {
+    recordPageView(ref);
+    return res.json({ ok: true });
+  }
+  const product = products().find((p) => p.id === clip(req.body.productId, 60) && p.active !== false);
+  if (!product) return res.status(404).json({ error: 'Product not found' });
+  const variant = getProductVariant(req, res, product);
+  if (event === 'product_view') recordProductView(product.id, variant);
+  else recordAddToCart(ref, product.id, variant);
+  res.json({ ok: true });
+}));
 
 app.post('/api/chat', limit('chat', 25, 10 * 60 * 1000), wrap(async (req, res) => {
   const sessionId = clip(req.body.sessionId, 60) || crypto.randomUUID();
@@ -305,11 +650,13 @@ app.post('/api/chat', limit('chat', 25, 10 * 60 * 1000), wrap(async (req, res) =
   const chats = load('chats', []);
   let c = chats.find((x) => x.id === sessionId);
   if (!c) { c = { id: sessionId, started: new Date().toISOString(), messages: [], handoff: false, resolved: false }; chats.push(c); }
+  const firstHandoff = handoff && !c.handoff;
   c.messages.push({ role: 'user', content: last.content, at: new Date().toISOString() });
   c.messages.push({ role: 'assistant', content: reply, at: new Date().toISOString() });
   if (handoff) c.handoff = true;
   c.updated = new Date().toISOString();
   await save('chats', chats.slice(-500));
+  if (firstHandoff) notifyTelegram(`Customer chat needs a human. Last message: ${clip(last.content, 160)}`);
   res.json({ reply, handoff, sessionId });
 }));
 
@@ -317,9 +664,11 @@ app.post('/api/chat/contact', limit('contact', 5, 60 * 60 * 1000), wrap(async (r
   const chats = load('chats', []);
   const c = chats.find((x) => x.id === clip(req.body.sessionId, 60));
   if (!c) return res.status(404).json({ error: 'Chat not found' });
+  const firstHandoff = !c.handoff;
   c.contact = clip(req.body.contact, 120);
   c.handoff = true;
   await save('chats', chats);
+  if (firstHandoff) notifyTelegram(`Customer chat needs a human. Contact: ${c.contact}`);
   res.json({ ok: true });
 }));
 
@@ -361,11 +710,21 @@ app.post('/api/orders', limit('order', 8, 60 * 60 * 1000), wrap(async (req, res)
     if (!customer.name || customer.phone.replace(/\D/g, '').length < 6 || !customer.address || !customer.city || !customer.country)
       return res.status(400).json({ error: 'Please fill in name, phone, address, city and country.' });
     const priced = priceOrder(req.body.items, req.body.coupon);
+    const all = products();
+    priced.lines.forEach((line) => {
+      const product = all.find((p) => p.id === line.id);
+      line.variant = product ? getProductVariant(req, res, product) : null;
+    });
+    const ref = refFromRequest(req, req.body.ref || req.body.source);
+    rememberRef(req, res, ref);
     const orders = load('orders', []);
     const id = 'ORD-' + crypto.randomInt(100000, 999999);
-    const order = { id, created: new Date().toISOString(), status: 'new', customer, ...priced, source: clip(req.body.source, 60) };
+    const order = { id, created: new Date().toISOString(), status: 'new', customer, ...priced, ref, source: ref };
     orders.push(order);
     await save('orders', orders);
+    recordOrderResults(order);
+    const units = priced.lines.reduce((a, line) => a + num(line.qty), 0);
+    notifyTelegram(`New order ${id}: ${units} item${units === 1 ? '' : 's'}, $${priced.total.toFixed(2)}, ${customer.country || 'country not set'}, via ${ref}.`);
     res.json({ id, total: priced.total });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -398,9 +757,11 @@ app.post('/api/waitlist', limit('waitlist', 8, 60 * 60 * 1000), wrap(async (req,
       const p = all.find((x) => x.id === it.id && x.active !== false);
       const qty = Math.min(Math.max(parseInt(it.qty, 10) || 0, 0), 20);
       if (!p || !qty) continue;
-      items.push({ id: p.id, name: p.name, price: round2(num(p.price)), qty });
+      items.push({ id: p.id, name: p.name, price: round2(num(p.price)), qty, variant: getProductVariant(req, res, p) });
     }
     if (!items.length) return res.status(400).json({ error: 'Choose at least one product.' });
+    const ref = refFromRequest(req, req.body.ref || req.body.source);
+    rememberRef(req, res, ref);
     const list = load('waitlist', []);
     const entry = {
       id: 'WL-' + crypto.randomInt(100000, 999999),
@@ -410,11 +771,14 @@ app.post('/api/waitlist', limit('waitlist', 8, 60 * 60 * 1000), wrap(async (req,
       note: clip(req.body.note, 300),
       items,
       estimatedTotal: round2(items.reduce((a, l) => a + l.price * l.qty, 0)),
-      source: clip(req.body.source, 60),
+      ref,
+      source: ref,
       status: 'new',
     };
     list.push(entry);
     await save('waitlist', list.slice(-2000));
+    recordWaitlistResults(entry);
+    notifyTelegram(`New waitlist signup: ${email}, ${items.length} item${items.length === 1 ? '' : 's'}, via ${ref}.`);
     res.json({ ok: true, id: entry.id, estimatedTotal: entry.estimatedTotal });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -427,7 +791,7 @@ app.get('/api/admin/stats', admin, (req, res) => {
   const day = Date.now() - 864e5;
   const counts = {};
   orders.forEach((o) => (o.lines || []).forEach((l) => (counts[l.name] = (counts[l.name] || 0) + l.qty)));
-  const live = orders.filter((o) => o.status !== 'cancelled');
+  const live = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'refunded');
   const revenue = round2(live.reduce((a, o) => a + num(o.total), 0));
   const profit = round2(live.reduce((a, o) => a + orderEconomics(o).profit, 0));
   res.json({
@@ -445,18 +809,55 @@ app.get('/api/admin/stats', admin, (req, res) => {
     posted: promo.filter((p) => p.status === 'posted').length,
     aiOn: !!GEMINI_KEY,
     autopilot: !!GEMINI_KEY && AUTOPILOT,
+    telegramOn: TELEGRAM,
     top: Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, qty]) => ({ name, qty })),
   });
 });
 
+app.get('/api/admin/results', admin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(resultsPayload(req.query.days));
+});
+app.post('/api/admin/results/review', admin, wrap(async (req, res) => {
+  const payload = resultsPayload(7);
+  if (payload.totalVisits < 100) {
+    return res.json({
+      text: `Not enough data yet. The last 7 days have ${payload.totalVisits} visits; 100 are needed before the weekly review can find a reliable pattern.`,
+      aiUsed: false,
+      visits: payload.totalVisits,
+    });
+  }
+  if (!GEMINI_KEY) return res.json({ text: fallbackReview(payload), aiUsed: false, visits: payload.totalVisits });
+  try {
+    const text = await gemini({
+      system: 'You are the shop manager assistant. Use only the facts provided. No invented claims, fake reviews, or promises. Write 4-6 short plain-text bullet lines. Say which channel looks strongest and whether each A/B test has enough data. If a variant has fewer than 100 visits, say there is not enough data for that variant. End with one practical next step.',
+      contents: [{ role: 'user', parts: [{ text: resultFacts(payload) }] }],
+      temperature: 0.3,
+      maxTokens: 900,
+    });
+    res.json({ text, aiUsed: true, visits: payload.totalVisits });
+  } catch {
+    res.json({ text: fallbackReview(payload), aiUsed: false, visits: payload.totalVisits });
+  }
+}));
 app.get('/api/admin/orders', admin, (req, res) => res.json(load('orders', []).slice().reverse().map((o) => ({ ...o, ...orderEconomics(o) }))));
 app.patch('/api/admin/orders/:id', admin, wrap(async (req, res) => {
   const orders = load('orders', []);
   const o = orders.find((x) => x.id === req.params.id);
   if (!o) return res.status(404).json({ error: 'Not found' });
-  if (['new', 'confirmed', 'ordered-from-supplier', 'shipped', 'delivered', 'cancelled'].includes(req.body.status)) o.status = req.body.status;
+  const previousStatus = o.status;
+  if (['new', 'confirmed', 'ordered-from-supplier', 'shipped', 'delivered', 'cancelled', 'refunded'].includes(req.body.status)) o.status = req.body.status;
   if (req.body.tracking !== undefined) o.tracking = clip(req.body.tracking, 80);
+  let refundDelta = 0;
+  if (o.status === 'refunded' && previousStatus !== 'refunded') {
+    o.refundedAt = o.refundedAt || new Date().toISOString();
+    refundDelta = 1;
+  } else if (previousStatus === 'refunded' && o.status !== 'refunded') {
+    delete o.refundedAt;
+    refundDelta = -1;
+  }
   await save('orders', orders);
+  if (refundDelta) recordRefundResults(o, refundDelta);
   res.json(o);
 }));
 
@@ -480,6 +881,12 @@ app.post('/api/admin/products', admin, wrap(async (req, res) => {
   const list = products();
   const id = clip(b.id, 60) || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) + '-' + crypto.randomInt(100, 999);
   const img = clip(b.image, 400);
+  const abIn = b.ab && typeof b.ab === 'object' ? b.ab : {};
+  const abField = ['headline', 'offer'].includes(abIn.field) ? abIn.field : 'headline';
+  const abA = clip(abIn.a, 160);
+  const abB = clip(abIn.b, 160);
+  const abEnabled = !!abIn.enabled;
+  if (abEnabled && (!abA || !abB)) return res.status(400).json({ error: 'Add both A and B variants' });
   const item = {
     id, name,
     price: Math.max(0, num(b.price)),
@@ -496,6 +903,7 @@ app.post('/api/admin/products', admin, wrap(async (req, res) => {
     shippingCost: Math.max(0, round2(num(b.shippingCost))),
     paymentFees: Math.max(0, round2(num(b.paymentFees))),
     supplierUrl: clip(b.supplierUrl, 400),
+    ab: { enabled: abEnabled, field: abField, a: abA, b: abB },
   };
   const i = list.findIndex((p) => p.id === id);
   if (i >= 0) list[i] = item; else list.push(item);
@@ -667,6 +1075,10 @@ app.get('/admin', (req, res) => {
 function renderIndex(req, res, product) {
   const s = settings();
   const b = baseUrl(req);
+  const cookies = parseCookies(req);
+  const queryRef = normalizeRef(req.query.ref || req.query.utm_source);
+  const ref = queryRef || normalizeRef(cookies.shop_ref) || 'direct';
+  if (queryRef || !cookies.shop_ref) setCookie(req, res, 'shop_ref', ref, 7);
   let head;
   if (product) {
     const url = `${b}/product/${product.id}`;

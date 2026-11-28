@@ -64,7 +64,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 <div id="app" hidden>
 <header><b>Shop admin</b>
   <nav id="nav">
-    <button data-t="dash" class="on">Dashboard</button><button data-t="orders">Orders</button><button data-t="chats">Chats</button>
+    <button data-t="dash" class="on">Dashboard</button><button data-t="results">Results</button><button data-t="orders">Orders</button><button data-t="chats">Chats</button>
     <button data-t="promo">Free promotion</button><button data-t="products">Products</button><button data-t="waitlist">Waitlist</button><button data-t="settings">Settings</button>
   </nav>
   <a href="/" target="_blank" style="color:#cfd8d3">View shop ↗</a>
@@ -76,7 +76,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let KEY=sessionStorage.getItem('k')||'', tab='dash', cache={}, editing=null;
+let KEY=sessionStorage.getItem('k')||'', tab='dash', cache={}, editing=null, resDays=7, reviewText='';
 const api=async(u,o={})=>{const r=await fetch(u,{...o,headers:{'content-type':'application/json','x-admin-key':KEY,...(o.headers||{})},body:o.body?JSON.stringify(o.body):undefined});
   const j=await r.json().catch(()=>({}));if(r.status===401){logout();throw new Error('Signed out')}if(!r.ok)throw new Error(j.error||'Error');return j};
 function logout(){sessionStorage.removeItem('k');KEY='';$('#app').hidden=true;$('#login').hidden=false}
@@ -107,12 +107,35 @@ async dash(){
   <div class="panel"><h3>Daily briefing from your AI manager</h3><pre class="brief">${esc(b.text)}</pre></div>
   <div class="grid2"><div class="panel"><h3>Best sellers</h3>${s.top.length?s.top.map(t=>`<div class="row" style="justify-content:space-between"><span>${esc(t.name)}</span><b>${t.qty}</b></div>`).join(''):'<p class="muted">No sales yet.</p>'}</div>
   <div class="panel"><h3>AI status</h3><p>AI chat and writing: ${s.aiOn?'<span class="tag">ON</span>':'<span class="tag red">OFF</span> set GEMINI_API_KEY'}</p>
-  <p>Daily promo autopilot: ${s.autopilot?'<span class="tag">ON</span>':'<span class="tag grey">OFF</span>'}</p><p class="muted">Promo posts you have marked as posted: ${s.posted}</p></div></div>`;
+  <p>Daily promo autopilot: ${s.autopilot?'<span class="tag">ON</span>':'<span class="tag grey">OFF</span>'}</p>
+  <p>Telegram alerts: ${s.telegramOn?'<span class="tag">ON</span>':'<span class="tag grey">OFF</span>'}</p><p class="muted">Promo posts you have marked as posted: ${s.posted}</p></div></div>`;
+},
+async results(){
+  const r=await api('/api/admin/results?days='+resDays);
+  const t=r.totals;
+  const channelTable=r.channels.length?`<table><tr><th>Source</th><th>Visits</th><th>Add to cart</th><th>Orders</th><th>Waitlist</th><th>Net revenue</th><th>Conv.</th></tr>${r.channels.map(c=>`<tr><td><b>${esc(c.ref)}</b></td><td>${c.visits}</td><td>${c.addToCarts}</td><td>${c.orders}</td><td>${c.waitlists}</td><td>${usd(c.netRevenue)}</td><td>${c.conversionRate.toFixed(1)}%</td></tr>`).join('')}</table>`:'<p class="muted">No channel visits yet. Share a link with ?ref=tiktok to start.</p>';
+  const abTable=r.products.length?`<table><tr><th>Product</th><th>Variant</th><th>Visits</th><th>Add to cart</th><th>Orders</th><th>Waitlist</th><th>Net revenue</th><th>Conversion</th></tr>${r.products.map(p=>['A','B'].map(v=>{const m=p[v];const enough=m.visits>=100;return `<tr><td>${v==='A'?`<b>${esc(p.name)}</b><br><span class="muted">${p.ab?esc(p.ab.field):'archived'}</span>`:''}</td><td><span class="tag ${v==='A'?'':'gold'}">${v}</span> ${esc(v==='A'?(p.ab?.a||''):(p.ab?.b||''))}</td><td>${m.visits}</td><td>${m.addToCarts}</td><td>${m.orders}</td><td>${m.waitlists}</td><td>${usd(m.netRevenue)}</td><td>${enough?`${m.conversionRate.toFixed(1)}%`:`<span class="tag gold">Not enough data (${m.visits}/100)</span>`}</td></tr>`}).join('')).join('')}</table>`:'<p class="muted">No A/B tests yet. Turn one on in Products.</p>';
+  $('#main').innerHTML=`<div class="panel"><div class="row" style="justify-content:space-between"><h3>Results</h3><div class="row">${[7,30,90].map(d=>`<button class="btn ${resDays===d?'':'alt'} sm" data-days="${d}">${d} days</button>`).join('')}</div></div>
+   <p class="muted">Visits are counted when the shop loads. Add-to-carts and orders are credited to the source saved in the visitor's cookie.</p>
+   <div class="cards"><div class="stat"><b>${r.totalVisits}</b><span>Visits</span></div><div class="stat"><b>${t.addToCarts}</b><span>Add to carts</span></div><div class="stat"><b>${t.orders}</b><span>Orders</span></div><div class="stat"><b>${t.waitlists}</b><span>Waitlist signups</span></div><div class="stat"><b class="${moneyClass(t.netRevenue)}">${usd(t.netRevenue)}</b><span>Net revenue</span></div><div class="stat"><b>${t.refunds}</b><span>Refunds</span></div></div>
+   ${r.totalVisits<100?`<p class="msg">Not enough data yet: ${r.totalVisits} visits in this window. 100 visits are needed before the weekly review can find a reliable pattern.</p>`:''}</div>
+   <div class="panel"><h3>Channels</h3>${channelTable}</div>
+   <div class="panel"><h3>A/B tests</h3><p class="muted">Each variant needs 100 visits before the comparison is reliable.</p>${abTable}</div>
+   <div class="panel"><h3>Weekly AI review</h3><p class="muted">Uses the last 7 days. Below 100 visits, it says there is not enough data.</p><button class="btn" id="rv">Weekly AI review</button><div class="msg" id="rvm"></div><pre class="brief" id="rvout">${esc(reviewText)}</pre></div>`;
+  $('#main').onclick=async e=>{
+    const d=e.target.closest('[data-days]');
+    if(d){resDays=+d.dataset.days;show('results');return}
+    const b=e.target.closest('#rv');if(!b)return;
+    b.disabled=true;$('#rvm').className='msg';$('#rvm').textContent='Writing...';
+    try{const j=await api('/api/admin/results/review',{method:'POST',body:{}});reviewText=j.text;$('#rvout').textContent=j.text;$('#rvm').className='msg ok';$('#rvm').textContent=j.aiUsed?'AI review ready.':'Basic review ready.'}
+    catch(er){$('#rvm').className='msg err';$('#rvm').textContent=er.message}
+    finally{b.disabled=false}
+  };
 },
 async orders(){
   const o=await api('/api/admin/orders');
-  const st=['new','confirmed','ordered-from-supplier','shipped','delivered','cancelled'];
-  const live=o.filter(x=>x.status!=='cancelled');
+  const st=['new','confirmed','ordered-from-supplier','shipped','delivered','cancelled','refunded'];
+  const live=o.filter(x=>x.status!=='cancelled'&&x.status!=='refunded');
   const totalRevenue=live.reduce((a,x)=>a+(Number(x.total)||0),0);
   const totalProfit=live.reduce((a,x)=>a+(Number(x.profit)||0),0);
   const totalMargin=totalRevenue>0?(totalProfit/totalRevenue)*100:0;
@@ -123,7 +146,7 @@ async orders(){
    <div class="stat"><b>${pct(totalMargin)}</b><span>Profit margin</span></div>
   </div>
   ${o.length?`<table><tr><th>Order</th><th>Customer</th><th>Items</th><th>Revenue</th><th>Cost</th><th>Profit</th><th>Margin</th><th>Status</th><th>Tracking</th></tr>${o.map(x=>`<tr>
-   <td><b>${esc(x.id)}</b><br><span class="muted">${when(x.created)}</span></td>
+   <td><b>${esc(x.id)}</b><br><span class="muted">${when(x.created)}${x.ref?` · via ${esc(x.ref)}`:''}</span></td>
    <td>${esc(x.customer.name)}<br>${esc(x.customer.phone)}<br><span class="muted">${esc(x.customer.address)}, ${esc(x.customer.city)}, ${esc(x.customer.country)}${x.customer.notes?'<br>Note: '+esc(x.customer.notes):''}</span></td>
    <td>${(x.lines||[]).map(l=>`${l.qty}× ${esc(l.name)}`).join('<br>')}${x.coupon?`<br><span class="tag gold">${esc(x.coupon)}</span>`:''}</td>
    <td>${usd(x.total)}</td>
@@ -145,7 +168,7 @@ async chats(){
 async waitlist(){
   const w=await api('/api/admin/waitlist');
   $('#main').innerHTML=`<div class="panel"><h3>Waitlist interest (${w.length})</h3><p class="muted">Emails and products people asked about in pre-order mode. No payment has been taken.</p>${w.length?`<table><tr><th>Signup</th><th>Person</th><th>Items</th><th>Estimated value</th><th>Note</th></tr>${w.map(x=>`<tr>
-   <td><b>${esc(x.id)}</b><br><span class="muted">${when(x.created)}</span></td>
+   <td><b>${esc(x.id)}</b><br><span class="muted">${when(x.created)}${x.ref?` · via ${esc(x.ref)}`:''}</span></td>
    <td>${esc(x.email)}${x.name?'<br><span class="muted">'+esc(x.name)+'</span>':''}</td>
    <td>${(x.items||[]).map(l=>`${l.qty}× ${esc(l.name)}`).join('<br>')}</td>
    <td>${usd(x.estimatedTotal)}</td>
@@ -180,18 +203,21 @@ async promo(){
 async products(){
   const p=await api('/api/admin/products');cache.p=p;
   const e=editing||null;
+  const abField=e?.ab?.enabled?e.ab.field:'';
   $('#main').innerHTML=`<div class="panel"><div class="row" style="justify-content:space-between"><h3>${e?'Edit product':'Add product'}</h3>${e?'<button class="btn alt sm" id="cancel">Cancel</button>':''}</div>
    <form id="pf"><div class="grid2"><label>Name<input name="name" required value="${esc(e?.name)}"></label><label>Category<input name="category" value="${esc(e?.category||'')}"></label>
    <label>Price (USD)<input name="price" type="number" step="0.01" min="0" required value="${esc(e?.price??'')}"></label><label>Compare-at price (USD, optional)<input name="comparePrice" type="number" step="0.01" min="0" value="${esc(e?.comparePrice??'')}"></label>
    <label>Supplier cost / unit (USD)<input name="supplierCost" type="number" step="0.01" min="0" value="${esc(e?.supplierCost??0)}"></label><label>Shipping cost / unit (USD)<input name="shippingCost" type="number" step="0.01" min="0" value="${esc(e?.shippingCost??0)}"></label>
    <label>Payment fees / unit (USD)<input name="paymentFees" type="number" step="0.01" min="0" value="${esc(e?.paymentFees??0)}"></label><label>Image URL (optional)<input name="image" placeholder="https://..." value="${esc(e?.image||'')}"></label>
-   <label>Emoji icon (used if no image)<input name="icon" maxlength="4" value="${esc(e?.icon||'')}"></label><label>Badge (optional)<input name="badge" maxlength="20" value="${esc(e?.badge||'')}"></label><label>Supplier link (private, for you)<input name="supplierUrl" value="${esc(e?.supplierUrl||'')}"></label></div>
+   <label>Emoji icon (used if no image)<input name="icon" maxlength="4" value="${esc(e?.icon||'')}"></label><label>Badge (optional)<input name="badge" maxlength="20" value="${esc(e?.badge||'')}"></label><label>Supplier link (private, for you)<input name="supplierUrl" value="${esc(e?.supplierUrl||'')}"></label>
+   <label>A/B test<select name="abField"><option value="" ${!abField?'selected':''}>Off</option><option value="headline" ${abField==='headline'?'selected':''}>Product headline</option><option value="offer" ${abField==='offer'?'selected':''}>Offer line</option></select></label>
+   <label>Variant A text<input name="abA" maxlength="160" value="${esc(e?.ab?.a||'')}"></label><label>Variant B text<input name="abB" maxlength="160" value="${esc(e?.ab?.b||'')}"></label></div>
    <p class="muted" style="margin:-2px 0 8px">Costs are fixed USD amounts per unit and are only used for profit estimates.</p>
    <label>Description<textarea name="description" rows="3">${esc(e?.description||'')}</textarea></label>
    <label>Bullets (one per line)<textarea name="bullets" rows="4">${esc((e?.bullets||[]).join('\n'))}</textarea></label>
    <div class="checks"><label><input type="checkbox" name="inStock" ${e?.inStock===false?'':'checked'}> In stock</label><label><input type="checkbox" name="active" ${e?.active===false?'':'checked'}> Visible in shop</label></div>
    <div class="row"><button class="btn">${e?'Save changes':'Add product'}</button><button type="button" class="btn alt" id="aiw">✨ AI write description</button></div><div class="msg" id="pm"></div></form></div>
-   <div class="panel"><h3>Products (${p.length})</h3><table><tr><th>Product</th><th>Price</th><th>Unit cost</th><th>Net profit</th><th>Margin</th><th>Status</th><th></th></tr>${p.map(x=>`<tr><td>${esc(x.icon)} <b>${esc(x.name)}</b><br><span class="muted">${esc(x.category)}</span></td><td>${usd(x.price)}</td>
+   <div class="panel"><h3>Products (${p.length})</h3><table><tr><th>Product</th><th>Price</th><th>Unit cost</th><th>Net profit</th><th>Margin</th><th>Status</th><th></th></tr>${p.map(x=>`<tr><td>${esc(x.icon)} <b>${esc(x.name)}</b><br><span class="muted">${esc(x.category)}${x.ab?.enabled?` · A/B ${esc(x.ab.field)}`:''}</span></td><td>${usd(x.price)}</td>
    <td>${usd(x.unitCost)}</td><td class="${moneyClass(x.profitPerUnit)}">${x.costsSet?usd(x.profitPerUnit):'<span class="tag gold">set costs</span>'}</td><td>${x.costsSet?pct(x.marginPct):'—'}</td>
    <td>${x.active===false?'<span class="tag grey">hidden</span>':x.inStock===false?'<span class="tag red">sold out</span>':'<span class="tag">live</span>'}</td>
    <td><button class="btn alt sm" data-e="${esc(x.id)}">Edit</button> <button class="btn warn sm" data-d="${esc(x.id)}">Delete</button></td></tr>`).join('')}</table></div>`;
@@ -200,7 +226,8 @@ async products(){
     try{const r=await api('/api/admin/product-copy',{method:'POST',body:{name:f.name.value,notes:f.description.value+' '+f.bullets.value}});f.description.value=r.description||'';f.bullets.value=(r.bullets||[]).join('\n');$('#pm').className='msg ok';$('#pm').textContent='Done. Check the facts match your supplier listing before saving.'}
     catch(er){$('#pm').className='msg err';$('#pm').textContent=er.message}};
   $('#pf').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
-    const body={id:e?.id,name:f.name.value,category:f.category.value,price:+f.price.value,comparePrice:f.comparePrice.value?+f.comparePrice.value:undefined,supplierCost:+f.supplierCost.value||0,shippingCost:+f.shippingCost.value||0,paymentFees:+f.paymentFees.value||0,image:f.image.value,icon:f.icon.value,badge:f.badge.value,supplierUrl:f.supplierUrl.value,description:f.description.value,bullets:f.bullets.value.split('\n'),inStock:f.inStock.checked,active:f.active.checked};
+    const abChoice=f.abField.value;
+    const body={id:e?.id,name:f.name.value,category:f.category.value,price:+f.price.value,comparePrice:f.comparePrice.value?+f.comparePrice.value:undefined,supplierCost:+f.supplierCost.value||0,shippingCost:+f.shippingCost.value||0,paymentFees:+f.paymentFees.value||0,image:f.image.value,icon:f.icon.value,badge:f.badge.value,supplierUrl:f.supplierUrl.value,description:f.description.value,bullets:f.bullets.value.split('\n'),inStock:f.inStock.checked,active:f.active.checked,ab:{enabled:!!abChoice,field:abChoice==='offer'?'offer':'headline',a:f.abA.value,b:f.abB.value}};
     try{await api('/api/admin/products',{method:'POST',body});editing=null;show('products')}catch(er){$('#pm').className='msg err';$('#pm').textContent=er.message}};
   $('#main').onclick=async ev=>{const b=ev.target.closest('[data-e],[data-d]');if(!b)return;
     if(b.dataset.e){editing=cache.p.find(x=>x.id===b.dataset.e);show('products');scrollTo(0,0)}

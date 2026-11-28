@@ -70,6 +70,7 @@ select{border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;backg
 .cbody h3{font-family:Inter,sans-serif;font-size:16px;font-weight:600;line-height:1.35}
 .price{font-weight:700;font-size:18px}
 .price s{color:var(--muted);font-weight:400;font-size:14px;margin-left:6px}
+.offer{font-size:13px;color:var(--accent);font-weight:600}
 .cbody .btn{margin-top:auto}
 .points{margin:4px 0 0;padding-left:16px;color:var(--muted);font-size:13px;line-height:1.45}
 .points li{margin:2px 0}
@@ -298,6 +299,7 @@ const pic=p=>`<div class="pimg" style="${colors(p)}">${p.image?`<img src="${esc(
 const saveCart=()=>{try{localStorage.setItem('cart',JSON.stringify(cart))}catch{}};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)};
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong');return j});
+const track=(event,productId,variant)=>{try{const body={event};if(productId)body.productId=productId;if(variant)body.variant=variant;const params=new URLSearchParams(location.search);const ref=params.get('ref')||params.get('utm_source');if(ref)body.ref=ref;fetch('/api/track',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),keepalive:true}).catch(()=>{})}catch{}};
 
 async function init(){
   [S,P]=await Promise.all([fetch('/api/settings').then(r=>r.json()),fetch('/api/products').then(r=>r.json())]);
@@ -328,6 +330,7 @@ async function init(){
   $('#copy').textContent=`© ${new Date().getFullYear()} ${S.storeName}. All rights reserved.`;
   $('#agentName').textContent=S.agentName+' · '+S.storeName+' assistant';
   renderChips();renderGrid();renderCart();updateBuyBar();route();
+  track('page_view');
 }
 function renderChips(){
   const cats=['All',...new Set(P.map(p=>p.category))];
@@ -340,10 +343,12 @@ function renderGrid(){
   $('#grid').innerHTML=l.length?l.map(p=>{
     const canAdd=isPre||p.inStock!==false;
     const label=isPre?'Join waitlist':(p.inStock===false?'Sold out':'Add to cart');
-    return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.name)}">
+    const title=p.headline||p.name;
+    return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(title)}">
     ${pic(p)}${p.badge?`<span class="badge">${esc(p.badge)}</span>`:''}${p.comparePrice>p.price?`<span class="badge sale">-${Math.round((1-p.price/p.comparePrice)*100)}%</span>`:''}</div>
-    <div class="cbody"><span class="cat">${esc(p.category)}</span><h3>${esc(p.name)}</h3>
+    <div class="cbody"><span class="cat">${esc(p.category)}</span><h3>${esc(title)}</h3>
     <div class="price">${money(p.price)}${p.comparePrice>p.price?`<s>${money(p.comparePrice)}</s>`:''}</div>
+    ${p.offer?`<div class="offer">${esc(p.offer)}</div>`:''}
     ${p.bullets?.length?`<ul class="points">${p.bullets.slice(0,3).map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`:''}
     <button class="btn sm" data-add="${esc(p.id)}" ${canAdd?'':'disabled'}>${label}</button></div></article>`;
   }).join(''):'<p class="empty">No products match your search.</p>';
@@ -352,22 +357,25 @@ function renderGrid(){
 function openProduct(id,push=true){
   const p=P.find(x=>x.id===id);if(!p)return;
   currentProduct=id;
+  track('product_view',p.id,p.abVariant);
   const isPre=preMode();
   const canAdd=isPre||p.inStock!==false;
   const label=isPre?'Join waitlist':(p.inStock===false?'Sold out':'Add to cart');
+  const title=p.headline||p.name;
   $('#pmBox').innerHTML=`<button class="x" data-close aria-label="Close">×</button><div class="detail">${pic(p)}${p.badge?`<span class="badge">${esc(p.badge)}</span>`:''}</div>
-  <div class="dinfo"><span class="cat">${esc(p.category)}</span><h2>${esc(p.name)}</h2>
+  <div class="dinfo"><span class="cat">${esc(p.category)}</span><h2>${esc(title)}</h2>
   <div class="price">${money(p.price)}${p.comparePrice>p.price?`<s>${money(p.comparePrice)}</s>`:''}</div>
+  ${p.offer?`<div class="offer">${esc(p.offer)}</div>`:''}
   <p style="margin:0;color:var(--muted)">${esc(p.description)}</p>
   ${p.bullets?.length?`<ul>${p.bullets.map(b=>`<li>${esc(b)}</li>`).join('')}</ul>`:''}
   <div class="ship">🚚 ${esc(S.shippingPolicy)}<br>↩️ ${esc(S.returnPolicy)}</div>
   <div class="row"><button class="btn" data-add="${esc(p.id)}" ${canAdd?'':'disabled'}>${label}</button>
   <button class="btn ghost" data-buy="${esc(p.id)}" ${canAdd?'':'disabled'}>${isPre?'Join waitlist now':'Buy now'}</button>
-  <button class="btn ghost" data-ask="${esc(p.name)}">Ask about this</button>
+  <button class="btn ghost" data-ask="${esc(title)}">Ask about this</button>
   <button class="btn ghost" data-share="${esc(p.id)}">Share</button></div></div></div>`;
   $('#pm').classList.add('show');document.body.style.overflow='hidden';
   if(push)history.pushState({p:id},'','/product/'+id+location.search);
-  document.title=p.name+' | '+S.storeName;
+  document.title=title+' | '+S.storeName;
   updateBuyBar();
 }
 function closeProduct(push=true){
@@ -392,6 +400,7 @@ function addToCart(id){
   if(p.inStock===false&&!preMode()){toast('This item is sold out');return false}
   const c=cart.find(x=>x.id===id);if(c)c.qty=Math.min(c.qty+1,20);else cart.push({id,qty:1});
   saveCart();renderCart();updateBuyBar();toast(preMode()?'Added to your list':'Added to cart');
+  track('add_to_cart',id,p.abVariant);
   return true;
 }
 function renderCart(){
@@ -449,18 +458,20 @@ function checkoutForm(){
 async function placeOrder(){
   const f=$('#ofm');if(!f.reportValidity())return;
   const isPre=preMode();
+  const params=new URLSearchParams(location.search);
+  const ref=params.get('ref')||params.get('utm_source')||'';
   const btn=$('#place');btn.disabled=true;btn.textContent=isPre?'Joining...':'Placing order...';
   const fd=Object.fromEntries(new FormData(f));
   try{
     if(isPre){
-      await post('/api/waitlist',{items:cart,email:fd.email,name:fd.name,note:fd.note,source:new URLSearchParams(location.search).get('utm_source')||''});
+      await post('/api/waitlist',{items:cart,email:fd.email,name:fd.name,note:fd.note,ref,source:ref});
       cart=[];coupon=null;saveCart();renderCart();$('#dtitle').textContent='You are on the list';
       $('#cartBody').innerHTML=`<div style="text-align:center;padding:30px 10px"><div style="font-size:56px">✅</div><h3>Thanks for your interest!</h3><p>We saved your email and the items you want.</p><p style="color:var(--muted)">No payment was taken. We will email you when ordering opens.</p></div>`;
       $('#cartFoot').innerHTML='<button class="btn" style="width:100%" id="done">Continue shopping</button>';
       updateBuyBar();
       return;
     }
-    const r=await post('/api/orders',{items:cart,coupon:coupon?S.coupon.code:null,customer:fd,source:new URLSearchParams(location.search).get('utm_source')||''});
+    const r=await post('/api/orders',{items:cart,coupon:coupon?S.coupon.code:null,customer:fd,ref,source:ref});
     cart=[];coupon=null;saveCart();renderCart();$('#dtitle').textContent='Order received';
     $('#cartBody').innerHTML=`<div style="text-align:center;padding:30px 10px"><div style="font-size:56px">✅</div><h3>Thank you!</h3><p>Your order number is <b>${esc(r.id)}</b>.<br>Total: ${money(r.total)}</p><p style="color:var(--muted)">We will contact you on the phone number you gave to confirm your order. Keep your order number to track it.</p></div>`;
     $('#cartFoot').innerHTML='<button class="btn" style="width:100%" id="done">Continue shopping</button>';
@@ -473,7 +484,7 @@ function updateBuyBar(){
   const t=totals();
   const p=currentProduct?P.find(x=>x.id===currentProduct):null;
   if(p){
-    $('#bbTitle').textContent=p.name;
+    $('#bbTitle').textContent=p.headline||p.name;
     $('#bbSub').textContent=`${money(p.price)}${isPre?' · no payment':p.inStock===false?' · sold out':' · in stock'}`;
     $('#bbBtn').textContent=isPre?'Join waitlist':'Buy now';
   }else if(t.ls.length){
