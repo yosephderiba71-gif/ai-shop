@@ -51,7 +51,21 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 .checks{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .checks label{display:flex;grid-template-columns:none;align-items:center;gap:6px;font-weight:500;border:1.5px solid var(--line);border-radius:99px;padding:5px 12px;margin:0}
 .checks input{width:auto}
-@media(max-width:700px){.grid2{grid-template-columns:1fr}table{display:block;overflow-x:auto}}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chips button{background:#eef3f0;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12px;color:var(--ink)}
+.photo{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:start;margin-bottom:14px}
+.photo .thumb{width:150px;height:150px;border:1px solid var(--line);border-radius:12px;object-fit:cover;background:#f6f4ee;display:block}
+.photo .noimg{width:150px;height:150px;border:1px dashed var(--line);border-radius:12px;display:grid;place-items:center;color:var(--muted);font-size:12px;text-align:center;padding:8px}
+.draftcard{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;background:#fcfbf7}
+.draftcard h4{margin:0 0 6px}
+.draftcard ul{margin:4px 0 10px;padding-left:18px}
+.warnbox{border:1px solid #f0d9a8;background:#fdf6e7;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13px}
+.warnbox b{display:block;margin-bottom:4px}
+.diff td{font-size:13px;vertical-align:top}
+.diff .old{color:var(--muted)}
+.diff .new{font-weight:600}
+.approvebar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}table{display:block;overflow-x:auto}.photo{grid-template-columns:1fr}.photo .thumb,.photo .noimg{width:100%;height:180px}}
 </style>
 </head>
 <body>
@@ -65,7 +79,7 @@ pre.brief{white-space:pre-wrap;font:inherit;margin:0}
 <header><b>Shop admin</b>
   <nav id="nav">
     <button data-t="dash" class="on">Dashboard</button><button data-t="results">Results</button><button data-t="orders">Orders</button><button data-t="chats">Chats</button>
-    <button data-t="promo">Free promotion</button><button data-t="products">Products</button><button data-t="waitlist">Waitlist</button><button data-t="settings">Settings</button>
+    <button data-t="promo">Free promotion</button><button data-t="products">Products</button><button data-t="edit">AI edit</button><button data-t="waitlist">Waitlist</button><button data-t="settings">Settings</button>
   </nav>
   <a href="/" target="_blank" style="color:#cfd8d3">View shop ↗</a>
   <button class="btn alt sm" id="out">Sign out</button>
@@ -90,6 +104,35 @@ const copy=t=>navigator.clipboard.writeText(t).then(()=>alert('Copied'));
 const usd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)||0);
 const pct=n=>`${(Number(n)||0).toFixed(1)}%`;
 const moneyClass=n=>Number(n)<0?'neg':'pos';
+const parseFaqs=t=>String(t||'').split('\n').map(l=>{const i=l.indexOf('|');return i<0?null:{q:l.slice(0,i).trim(),a:l.slice(i+1).trim()}}).filter(f=>f&&f.q&&f.a).slice(0,3);
+const MONEY_FIELDS=new Set(['price','comparePrice','shippingFlat','freeShippingOver']);
+const fmtVal=(v,field)=>{
+  if(v===null||v===undefined||v==='')return '<span class="muted">—</span>';
+  if(typeof v==='boolean')return v?'Yes':'No';
+  if(MONEY_FIELDS.has(field))return esc(usd(v));
+  if(field==='coupon')return v&&v.code?esc(`${v.code} · ${Number(v.percent)||0}%`):'<span class="muted">None</span>';
+  if(field==='checkoutMode')return esc(v==='preorder'?'Pre-Order / Waitlist':'Standard Order Request');
+  if(Array.isArray(v)){
+    if(field==='faqs')return v.length?v.map(f=>`<div><b>${esc(f.q)}</b><br>${esc(f.a)}</div>`).join(''):'<span class="muted">None</span>';
+    return v.length?v.map(x=>`<div>• ${esc(x)}</div>`).join(''):'<span class="muted">None</span>';
+  }
+  return esc(String(v));
+};
+async function compressImage(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type))throw new Error('Use a JPEG, PNG or WebP photo.');
+  if(file.size<=900*1024)return file;
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Could not read that photo.'));i.src=url});
+    const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(img.naturalWidth*scale));c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(res=>c.toBlob(res,'image/jpeg',0.85));
+    if(!blob)throw new Error('Could not prepare that photo.');
+    return blob;
+  }finally{URL.revokeObjectURL(url)}
+}
 
 const views={
 async dash(){
@@ -204,34 +247,148 @@ async products(){
   const p=await api('/api/admin/products');cache.p=p;
   const e=editing||null;
   const abField=e?.ab?.enabled?e.ab.field:'';
+  const imgUrl=e?.image||'';
+  const canGen=/^\/api\/images\//.test(imgUrl);
   $('#main').innerHTML=`<div class="panel"><div class="row" style="justify-content:space-between"><h3>${e?'Edit product':'Add product'}</h3>${e?'<button class="btn alt sm" id="cancel">Cancel</button>':''}</div>
+   <div class="photo">
+    <div id="phWrap">${imgUrl?`<img class="thumb" src="${esc(imgUrl)}" alt="">`:'<div class="noimg">No photo yet</div>'}</div>
+    <div>
+     <label>Product photo (JPEG, PNG or WebP, up to 4MB)<input type="file" id="phFile" accept="image/jpeg,image/png,image/webp"></label>
+     <label>What the photo shows (optional)<input id="phHint" maxlength="300" placeholder="e.g. the black version, 30 cm tall"></label>
+     <div class="row"><button type="button" class="btn alt" id="phUp">Upload photo</button><button type="button" class="btn" id="phGen" ${canGen?'':'disabled'}>Generate listing from photo</button></div>
+     <div class="msg" id="phMsg"></div><div id="phDraft"></div>
+    </div>
+   </div>
    <form id="pf"><div class="grid2"><label>Name<input name="name" required value="${esc(e?.name)}"></label><label>Category<input name="category" value="${esc(e?.category||'')}"></label>
    <label>Price (USD)<input name="price" type="number" step="0.01" min="0" required value="${esc(e?.price??'')}"></label><label>Compare-at price (USD, optional)<input name="comparePrice" type="number" step="0.01" min="0" value="${esc(e?.comparePrice??'')}"></label>
    <label>Supplier cost / unit (USD)<input name="supplierCost" type="number" step="0.01" min="0" value="${esc(e?.supplierCost??0)}"></label><label>Shipping cost / unit (USD)<input name="shippingCost" type="number" step="0.01" min="0" value="${esc(e?.shippingCost??0)}"></label>
-   <label>Payment fees / unit (USD)<input name="paymentFees" type="number" step="0.01" min="0" value="${esc(e?.paymentFees??0)}"></label><label>Image URL (optional)<input name="image" placeholder="https://..." value="${esc(e?.image||'')}"></label>
+   <label>Payment fees / unit (USD)<input name="paymentFees" type="number" step="0.01" min="0" value="${esc(e?.paymentFees??0)}"></label><label>Image URL (auto-filled when you upload)<input name="image" placeholder="https://..." value="${esc(e?.image||'')}"></label>
    <label>Emoji icon (used if no image)<input name="icon" maxlength="4" value="${esc(e?.icon||'')}"></label><label>Badge (optional)<input name="badge" maxlength="20" value="${esc(e?.badge||'')}"></label><label>Supplier link (private, for you)<input name="supplierUrl" value="${esc(e?.supplierUrl||'')}"></label>
    <label>A/B test<select name="abField"><option value="" ${!abField?'selected':''}>Off</option><option value="headline" ${abField==='headline'?'selected':''}>Product headline</option><option value="offer" ${abField==='offer'?'selected':''}>Offer line</option></select></label>
    <label>Variant A text<input name="abA" maxlength="160" value="${esc(e?.ab?.a||'')}"></label><label>Variant B text<input name="abB" maxlength="160" value="${esc(e?.ab?.b||'')}"></label></div>
    <p class="muted" style="margin:-2px 0 8px">Costs are fixed USD amounts per unit and are only used for profit estimates.</p>
-   <label>Description<textarea name="description" rows="3">${esc(e?.description||'')}</textarea></label>
-   <label>Bullets (one per line)<textarea name="bullets" rows="4">${esc((e?.bullets||[]).join('\n'))}</textarea></label>
+    <label>Description<textarea name="description" rows="3">${esc(e?.description||'')}</textarea></label>
+    <label>SEO description (search/social summary, max 160)<textarea name="seoDescription" rows="2" maxlength="160">${esc(e?.seoDescription||'')}</textarea></label>
+    <label>FAQs (one per line: Question | Answer)<textarea name="faqs" rows="3" placeholder="Is it waterproof? | This isn't shown in the photo - please confirm with the supplier.">${esc((e?.faqs||[]).map(f=>f.q+' | '+f.a).join('\n'))}</textarea></label>
+    <label>Bullets (one per line)<textarea name="bullets" rows="4">${esc((e?.bullets||[]).join('\n'))}</textarea></label>
    <div class="checks"><label><input type="checkbox" name="inStock" ${e?.inStock===false?'':'checked'}> In stock</label><label><input type="checkbox" name="active" ${e?.active===false?'':'checked'}> Visible in shop</label></div>
-   <div class="row"><button class="btn">${e?'Save changes':'Add product'}</button><button type="button" class="btn alt" id="aiw">✨ AI write description</button></div><div class="msg" id="pm"></div></form></div>
+   <div class="row"><button class="btn">${e?'Save changes':'Add product'}</button><button type="button" class="btn alt" id="aiw">AI write description</button></div><div class="msg" id="pm"></div></form></div>
    <div class="panel"><h3>Products (${p.length})</h3><table><tr><th>Product</th><th>Price</th><th>Unit cost</th><th>Net profit</th><th>Margin</th><th>Status</th><th></th></tr>${p.map(x=>`<tr><td>${esc(x.icon)} <b>${esc(x.name)}</b><br><span class="muted">${esc(x.category)}${x.ab?.enabled?` · A/B ${esc(x.ab.field)}`:''}</span></td><td>${usd(x.price)}</td>
    <td>${usd(x.unitCost)}</td><td class="${moneyClass(x.profitPerUnit)}">${x.costsSet?usd(x.profitPerUnit):'<span class="tag gold">set costs</span>'}</td><td>${x.costsSet?pct(x.marginPct):'—'}</td>
    <td>${x.active===false?'<span class="tag grey">hidden</span>':x.inStock===false?'<span class="tag red">sold out</span>':'<span class="tag">live</span>'}</td>
    <td><button class="btn alt sm" data-e="${esc(x.id)}">Edit</button> <button class="btn warn sm" data-d="${esc(x.id)}">Delete</button></td></tr>`).join('')}</table></div>`;
   if(e)$('#cancel').onclick=()=>{editing=null;show('products')};
+  const setPhoto=url=>{const f=$('#pf');if(f&&f.image)f.image.value=url;const w=$('#phWrap');if(w)w.innerHTML=url?`<img class="thumb" src="${esc(url)}" alt="">`:'<div class="noimg">No photo yet</div>'};
+  const renderPhotoDraft=(d,imageUrl)=>{
+    const el=$('#phDraft');
+    el.innerHTML=`<div class="draftcard">
+      <h4>${esc(d.title||'Photo draft')}</h4>
+      <p>${esc(d.description||'')}</p>
+      <p class="muted"><b>SEO:</b> ${esc(d.seoDescription||'')}</p>
+      <ul>${(d.bullets||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      ${(d.faqs||[]).length?`<div class="muted">${d.faqs.map(x=>`<p><b>${esc(x.q)}</b><br>${esc(x.a)}</p>`).join('')}</div>`:''}
+      ${d.headlines?.a?`<p class="muted"><b>A/B headlines:</b> A: ${esc(d.headlines.a)} · B: ${esc(d.headlines.b)}</p>`:''}
+      ${(d.visibleFacts||[]).length?`<div class="warnbox"><b>Visible facts used</b>${d.visibleFacts.map(x=>`<div>• ${esc(x)}</div>`).join('')}</div>`:''}
+      ${(d.needsVerification||[]).length?`<div class="warnbox"><b>Verify before saving</b>${d.needsVerification.map(x=>`<div>• ${esc(x)}</div>`).join('')}</div>`:''}
+      <div class="row"><button type="button" class="btn" id="phUse">Fill form with draft</button><button type="button" class="btn alt" id="phDrop">Discard</button></div>
+      <p class="muted" style="margin:8px 0 0">Filling the form does not save anything. Check every fact, then press ${e?'Save changes':'Add product'}.</p>
+    </div>`;
+    $('#phUse').onclick=()=>{
+      const f=$('#pf');
+      f.name.value=d.title||'';
+      f.description.value=d.description||'';
+      f.seoDescription.value=d.seoDescription||'';
+      f.bullets.value=(d.bullets||[]).join('\n');
+      f.faqs.value=(d.faqs||[]).map(x=>x.q+' | '+x.a).join('\n');
+      f.abA.value=d.headlines?.a||'';
+      f.abB.value=d.headlines?.b||'';
+      if(imageUrl)setPhoto(imageUrl);
+      $('#phMsg').className='msg ok';$('#phMsg').textContent='Form filled. Review every fact, then save. A/B stays off until you choose it.';
+    };
+    $('#phDrop').onclick=()=>{el.innerHTML=''};
+  };
+  $('#phFile').onchange=()=>{const f=$('#phFile').files[0];if(f){$('#phMsg').className='msg';$('#phMsg').textContent='Press "Upload photo" to use this photo.'}};
+  $('#phUp').onclick=async()=>{
+    const file=$('#phFile').files[0];
+    if(!file){$('#phMsg').className='msg err';$('#phMsg').textContent='Choose a photo first.';return}
+    const b=$('#phUp');b.disabled=true;$('#phMsg').className='msg';$('#phMsg').textContent='Uploading...';
+    try{
+      const blob=await compressImage(file);
+      if(blob.size>4*1024*1024)throw new Error('Photo is still too large. Try a smaller one.');
+      const r=await fetch('/api/admin/product-image',{method:'POST',headers:{'content-type':blob.type||'image/jpeg','x-admin-key':KEY},body:blob});
+      const j=await r.json().catch(()=>({}));
+      if(r.status===401){logout();throw new Error('Signed out')}
+      if(!r.ok)throw new Error(j.error||'Upload failed');
+      setPhoto(j.url);$('#phGen').disabled=false;
+      $('#phMsg').className='msg ok';$('#phMsg').textContent='Photo uploaded. It will be saved with the product.';
+    }catch(er){$('#phMsg').className='msg err';$('#phMsg').textContent=er.message}
+    finally{b.disabled=false}
+  };
+  $('#phGen').onclick=async()=>{
+    const imageUrl=($('#pf').image&&$('#pf').image.value)||'';
+    if(!/^\/api\/images\//.test(imageUrl)){$('#phMsg').className='msg err';$('#phMsg').textContent='Upload the photo here first. Photo drafting works with photos stored in this shop.';return}
+    const b=$('#phGen');b.disabled=true;$('#phMsg').className='msg';$('#phMsg').textContent='Reading the photo... this can take a few seconds.';
+    try{
+      const r=await api('/api/admin/listing-from-photo',{method:'POST',body:{imageUrl,hint:$('#phHint').value}});
+      renderPhotoDraft(r.draft,r.imageUrl);
+      $('#phMsg').className='msg ok';$('#phMsg').textContent='Draft ready. Check every fact against the real product before saving.';
+    }catch(er){$('#phMsg').className='msg err';$('#phMsg').textContent=er.message}
+    finally{b.disabled=false}
+  };
   $('#aiw').onclick=async()=>{const f=$('#pf');$('#pm').className='msg';$('#pm').textContent='Writing...';
     try{const r=await api('/api/admin/product-copy',{method:'POST',body:{name:f.name.value,notes:f.description.value+' '+f.bullets.value}});f.description.value=r.description||'';f.bullets.value=(r.bullets||[]).join('\n');$('#pm').className='msg ok';$('#pm').textContent='Done. Check the facts match your supplier listing before saving.'}
     catch(er){$('#pm').className='msg err';$('#pm').textContent=er.message}};
   $('#pf').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;
     const abChoice=f.abField.value;
-    const body={id:e?.id,name:f.name.value,category:f.category.value,price:+f.price.value,comparePrice:f.comparePrice.value?+f.comparePrice.value:undefined,supplierCost:+f.supplierCost.value||0,shippingCost:+f.shippingCost.value||0,paymentFees:+f.paymentFees.value||0,image:f.image.value,icon:f.icon.value,badge:f.badge.value,supplierUrl:f.supplierUrl.value,description:f.description.value,bullets:f.bullets.value.split('\n'),inStock:f.inStock.checked,active:f.active.checked,ab:{enabled:!!abChoice,field:abChoice==='offer'?'offer':'headline',a:f.abA.value,b:f.abB.value}};
+    const body={id:e?.id,name:f.name.value,category:f.category.value,price:+f.price.value,comparePrice:f.comparePrice.value?+f.comparePrice.value:undefined,supplierCost:+f.supplierCost.value||0,shippingCost:+f.shippingCost.value||0,paymentFees:+f.paymentFees.value||0,image:f.image.value,icon:f.icon.value,badge:f.badge.value,supplierUrl:f.supplierUrl.value,description:f.description.value,seoDescription:f.seoDescription.value,faqs:parseFaqs(f.faqs.value),bullets:f.bullets.value.split('\n'),inStock:f.inStock.checked,active:f.active.checked,ab:{enabled:!!abChoice,field:abChoice==='offer'?'offer':'headline',a:f.abA.value,b:f.abB.value}};
     try{await api('/api/admin/products',{method:'POST',body});editing=null;show('products')}catch(er){$('#pm').className='msg err';$('#pm').textContent=er.message}};
   $('#main').onclick=async ev=>{const b=ev.target.closest('[data-e],[data-d]');if(!b)return;
     if(b.dataset.e){editing=cache.p.find(x=>x.id===b.dataset.e);show('products');scrollTo(0,0)}
     else if(confirm('Delete this product?')){await api('/api/admin/products/'+b.dataset.d,{method:'DELETE'});show('products')}};
+},
+async edit(){
+  $('#main').innerHTML=`<div class="panel"><h3>AI edit</h3>
+   <p class="muted">Describe a change in plain English. The AI turns it into a preview; nothing is saved until you press Approve &amp; save. Prices are USD and product facts are never invented.</p>
+   <label>What should change?<textarea id="ecmd" rows="3" maxlength="500" placeholder="e.g. Lower the price of the first product by 10% and shorten its description."></textarea></label>
+   <div class="chips">
+    <button type="button" data-cmd="Lower the price of the first product by 10%.">Lower first price 10%</button>
+    <button type="button" data-cmd="Make the description of the first product shorter and clearer.">Shorten a description</button>
+    <button type="button" data-cmd="Change the store tagline to: Handpicked everyday essentials.">Change tagline</button>
+    <button type="button" data-cmd="Mark the first product as out of stock.">Mark out of stock</button>
+    <button type="button" data-cmd="Set free shipping over 50 dollars.">Free shipping over $50</button>
+   </div>
+   <div class="row"><button class="btn" id="epv">Preview changes</button></div>
+   <div class="msg" id="em"></div><div id="er"></div>
+  </div>`;
+  const draw=r=>{
+    const rows=(r.changes||[]).map(c=>`<tr><td>${c.scope==='product'?`<b>${esc(c.name||c.id)}</b><div class="muted">product</div>`:'<b>Store settings</b>'}</td><td>${esc(c.label||c.field)}</td><td class="old">${fmtVal(c.old,c.field)}</td><td class="new">${fmtVal(c.new,c.field)}</td></tr>`).join('');
+    $('#er').innerHTML=`<div class="draftcard"><h4>${esc(r.summary||'Proposed change')}</h4>
+     ${(r.warnings||[]).length?`<div class="warnbox"><b>Some parts were skipped</b>${r.warnings.map(w=>`<div>• ${esc(w)}</div>`).join('')}</div>`:''}
+     <table class="diff"><tr><th>Where</th><th>Field</th><th>Before</th><th>After</th></tr>${rows}</table>
+     <div class="approvebar"><button class="btn" id="eap">Approve &amp; save</button><button class="btn alt" id="ecancel">Cancel</button><span class="muted">Preview expires in 10 minutes. Nothing is saved until you approve.</span></div>
+     <div class="msg" id="eam"></div></div>`;
+    $('#ecancel').onclick=()=>{$('#er').innerHTML='';$('#em').className='msg';$('#em').textContent=''};
+    $('#eap').onclick=async()=>{
+      const b=$('#eap');b.disabled=true;$('#eam').className='msg';$('#eam').textContent='Saving...';
+      try{
+        const j=await api('/api/admin/ai-edit/apply',{method:'POST',body:{editId:r.editId}});
+        $('#eam').className='msg ok';$('#eam').textContent=`Saved. ${j.summary||''} Refresh the shop to see it.`;
+        b.remove();$('#ecancel').textContent='Done';
+      }catch(er){$('#eam').className='msg err';$('#eam').textContent=er.message;b.disabled=false}
+    };
+  };
+  $('#main').onclick=e=>{const c=e.target.closest('[data-cmd]');if(c)$('#ecmd').value=c.dataset.cmd};
+  $('#epv').onclick=async()=>{
+    const command=$('#ecmd').value.trim();
+    if(!command){$('#em').className='msg err';$('#em').textContent='Type what you want to change.';return}
+    const b=$('#epv');b.disabled=true;$('#em').className='msg';$('#em').textContent='Thinking...';$('#er').innerHTML='';
+    try{
+      const r=await api('/api/admin/ai-edit/preview',{method:'POST',body:{command}});
+      if(r.status==='apply'){draw(r);$('#em').className='msg';$('#em').textContent=''}
+      else{$('#em').className='msg';$('#em').textContent=r.message||'No change was found.'}
+    }catch(er){$('#em').className='msg err';$('#em').textContent=er.message}
+    finally{b.disabled=false}
+  };
 },
 async settings(){
   const s=await api('/api/admin/settings');
